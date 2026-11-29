@@ -8,12 +8,12 @@
     "url": "https://github.com/lesnyak-cyber/qiksy-mcp",
     "source": "github"
   },
-  "version": "1.89.3",
+  "version": "1.89.4",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "qiksy-mcp",
-      "version": "1.89.3",
+      "version": "1.89.4",
       "transport": {
         "type": "stdio"
       }

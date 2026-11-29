@@ -7593,6 +7593,57 @@ async function bringForward(id, { frozenOk = false } = {}) {
   return null;
 }
 
+/* THE TAB, NOT ONLY THE APPLICATION (29.11.2026). The OS guard in os-mouse.mjs refuses when another
+   application is in front, but it cannot see TABS: on 29.11.2026 a second agent session drove the
+   same Chrome and brought its own ChatGPT tab forward between our qa_focus_tab and the paste, so
+   cmd+a, a URL and Enter went to the wrong tab and only luck kept them out of its chat box. So the
+   plan runs one press at a time, and before each one the extension is asked which tab is active;
+   if it is not ours, nothing more is pressed and the reply names the tab that took the front. */
+async function tabInFront(id) {
+  if (id == null) return null;
+  const r = await callExtension('qa_tabs', {}, 5_000).catch(() => null);
+  const tabs = Array.isArray(r?.tabs) ? r.tabs : null;
+  if (!tabs) return { ok: false, notInFront: true, error: 'nothing was pressed: the extension did not say which tab is in front, and a real key could land in the wrong one' };
+  const mine = tabs.find((t) => t.tabId === id);
+  if (mine?.active) return null;
+  const front = tabs.find((t) => t.active && (!mine || t.windowId === mine.windowId));
+  return {
+    ok: false,
+    notInFront: true,
+    error: `stopped before the next press: another tab is in front${front ? ` («${String(front.title || front.url || '').slice(0, 60)}»)` : ''}, not the one this call is for, and a real key or click would have gone there`,
+    whatNow: 'Another agent or the person is using this browser right now. Wait until they are done, or ask the person not to switch tabs for a few seconds, then call again. Synthetic verbs (qa_type, qa_click) work in a background tab and do not have this problem.',
+  };
+}
+
+/* Runs a plan one press at a time, checking the tab before each. Only a KEYS plan is split (each
+   text or combination with the wait after it): a mouse action stays whole, because a check between
+   down and up would leave a button held, and modifiers held for a shift-click are released at the
+   end of every OS call. A mouse action is one short burst, checked right before it starts. */
+async function runPlanOnTab(plan, id) {
+  const chunks = [];
+  const splittable = !(plan.flags || []).length && plan.steps.every((s) => s.t === 'type' || s.t === 'key' || s.t === 'wait');
+  for (const s of plan.steps) {
+    if (!splittable || !chunks.length || s.t === 'type' || s.t === 'key') {
+      if (!chunks.length || splittable) chunks.push([s]);
+      else chunks[0].push(s);
+    } else chunks.at(-1).push(s);
+  }
+  if (chunks.length <= 1) {
+    const off = await tabInFront(id);
+    if (off) return off;
+    return runPlan(plan);
+  }
+  let untested;
+  for (let i = 0; i < chunks.length; i++) {
+    const off = await tabInFront(id);
+    if (off) return { ...off, ...(i ? { pressedBeforeStop: i } : {}) };
+    const ran = runPlan({ ...plan, steps: chunks[i] });
+    if (!ran.ok) return ran;
+    untested = untested || ran.untested;
+  }
+  return { ok: true, ...(untested ? { untested } : {}) };
+}
+
 /* What changed, by role and name: the same shape qa_click answers with, from two snapshots. */
 async function pageKeys(tabId) {
   // Short: a click that opened the browser's own dialog leaves the page frozen until it is answered.
@@ -7653,7 +7704,7 @@ server.registerTool(
       const refused = await bringForward(id);
       if (refused) return asText(refused);
       const plan = planFor(action, a.screen, b?.screen, { modifiers: modifiers || [], deltaY: deltaY || 0, deltaX: deltaX || 0, steps: steps || 12, holdMs: holdMs || 80 });
-      const ran = runPlan(plan);
+      const ran = await runPlanOnTab(plan, id);
       if (!ran.ok) return asText({ ok: false, error: ran.error, ...(ran.whatNow ? { whatNow: ran.whatNow } : {}), from: a.screen });
       await new Promise((r) => setTimeout(r, 700));
       const after = await pageKeys(id);
@@ -7707,7 +7758,7 @@ server.registerTool(
         id = a.tabId ?? tabId;
         const refused = await bringForward(id);
         if (refused) return asText(refused);
-        const focus = runPlan(planFor('click', a.screen, null, {}));
+        const focus = await runPlanOnTab(planFor('click', a.screen, null, {}), id);
         if (!focus.ok) return asText({ ok: false, error: focus.error, ...(focus.whatNow ? { whatNow: focus.whatNow } : {}) });
       } else {
         // The window alone: also the path for a page frozen by its own dialog.
@@ -7717,8 +7768,8 @@ server.registerTool(
         const refused = await bringForward(id, { frozenOk: true });
         if (refused) return asText(refused);
       }
-      const ran = runPlan(plan);
-      if (!ran.ok) return asText({ ok: false, error: ran.error, ...(ran.whatNow ? { whatNow: ran.whatNow } : {}) });
+      const ran = await runPlanOnTab(plan, id);
+      if (!ran.ok) return asText({ ok: false, error: ran.error, ...(ran.whatNow ? { whatNow: ran.whatNow } : {}), ...(ran.pressedBeforeStop ? { pressedBeforeStop: ran.pressedBeforeStop } : {}) });
       await new Promise((r) => setTimeout(r, 500));
       return asText({
         ok: true,
