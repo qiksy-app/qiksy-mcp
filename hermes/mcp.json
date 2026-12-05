@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "qiksy": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "qiksy-mcp@1.89.4", "--port", "7333"],
+      "env": { "QIKSY_MCP_TOKEN": "${QIKSY_MCP_TOKEN}" }
+    }
+  }
+}
