@@ -4,8 +4,15 @@
     "qiksy": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "qiksy-mcp@1.89.4", "--port", "7333"],
-      "env": { "QIKSY_MCP_TOKEN": "${QIKSY_MCP_TOKEN}" }
+      "args": [
+        "-y",
+        "qiksy-mcp@1.89.5",
+        "--port",
+        "7333"
+      ],
+      "env": {
+        "QIKSY_MCP_TOKEN": "${QIKSY_MCP_TOKEN}"
+      }
     }
   }
 }

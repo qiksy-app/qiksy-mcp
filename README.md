@@ -38,23 +38,27 @@ recipes that make the second run cheap (`qa_recipe_save` / `qa_recipe_list` /
 local path, no version to pin (it always fetches `latest`). (For hacking on the bridge
 itself, see **Local run** at the bottom.)
 
-**The manual installs itself, on the first run in a project.** The agent starts this process
-with the project as its working directory, so the process already knows where the docs belong:
-it writes the full agent guide to `.claude/qiksy-bridge.md` and adds a short, marker-fenced
-block to `CLAUDE.md` / `AGENTS.md`, the rules that decide whether a run goes well. **The
-bridge is the first browser tool in the project**; a form is one call; a control that refuses
-is a ladder, not a reason to reach for a second browser driver; and the only thing worth
-handing over for is arbitrary JavaScript (`evaluate`).
+**The agent manual for your project: one command, when you want it.** Run
+**`npx qiksy-mcp init`** in the project and it writes the full agent guide to
+`.claude/qiksy-bridge.md` and adds a short, marker-fenced block to `CLAUDE.md` / `AGENTS.md`,
+the rules that decide whether a run goes well. **The bridge is the first browser tool in the
+project**; a form is one call; a control that refuses is a ladder, not a reason to reach for a
+second browser driver; and the only thing worth handing over for is arbitrary JavaScript
+(`evaluate`). Flags: `--dir <project>`, `--out <path>`, `--no-claude` (print the block instead
+of writing it).
 
-It is careful about it: only where a project actually is (a `.git`, a `package.json` or an
-agent file already present, a bare `$HOME` gets nothing), byte-idempotent (identical content
-is not rewritten, so `git status` stays quiet on every later launch), nothing outside the
-markers is ever touched, and **`QIKSY_MCP_NO_DOCS=1` turns it off**. The pointer is read at the
-START of a session, so it takes effect from the next one; the guide itself is readable
-immediately, and the first tool reply says where it went.
+**The server itself writes nothing into your project on start** (since 1.89.5). To have it
+install the guide on its first run in a project, set **`QIKSY_MCP_DOCS=1`** in the agent
+config. It is careful about it: only where a project actually is (a `.git`, a `package.json`
+or an agent file already present; a bare `$HOME` gets nothing), byte-idempotent, and nothing
+outside the markers is ever touched.
 
-Run it by hand any time with **`npx qiksy-mcp init`**, same result, plus a printed summary.
-Flags: `--dir <project>`, `--out <path>`, `--no-claude` (print the block instead of writing it).
+**Where files go.** Reports default to `<project>/qiksy-reports/` (`QIKSY_REPORTS_DIR` moves
+them, `off` writes nothing unless asked). Every path a tool is given (`out`, `path`, `draw`,
+`sheet`) is written as given, but only inside `<project>/qiksy-reports/`, `~/.qiksy/` or a
+folder you list in `QIKSY_OUT_DIRS`. A relative name lands in the reports folder. Anything
+outside them is refused, and a file that is already there is overwritten only if this server
+created it.
 
 ## Tools
 

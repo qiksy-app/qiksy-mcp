@@ -33,8 +33,17 @@ Until you switch on **Agent control** in the popup (one confirmation), the agent
   already holding port 7333. Only when the agent calls the real-input tools (`qa_real_mouse`,
   `qa_real_keys`, for pages that ignore synthetic events): `osascript` on macOS, PowerShell on
   Windows, `xdotool` on Linux. These move the real pointer and keyboard for a moment.
-- **Writes local files under `~/.qiksy/`.** Its own trusted-token list (`bridge-tokens.json`, mode
-  0600), and, when asked, screenshots, reports and saved form recipes (or a path you give).
+- **Writes local files only where it files its own output.** Its own trusted-token list
+  (`~/.qiksy/bridge-tokens.json`, mode 0600) and saved form recipes live under `~/.qiksy/`.
+  Reports default to `<project>/qiksy-reports/`. An explicit `out` / `path` / `draw` is written as
+  given, but only inside `<project>/qiksy-reports/`, `~/.qiksy/` or a folder you list in
+  `QIKSY_OUT_DIRS`: anything outside them is refused, and a file that is already there is
+  overwritten only if this server created it.
+- **Writes nothing into your project on start.** The agent guide (`.claude/qiksy-bridge.md` plus a
+  pointer in `CLAUDE.md` / `AGENTS.md`) is written only when you run `npx -y qiksy-mcp@1.89.5 init`
+  or set `QIKSY_MCP_DOCS=1`.
+- **Marked untrusted for Hermes.** `plugin.json` declares the server `untrusted`, so Hermes asks
+  before an action in your signed-in tabs.
 - **No telemetry, no third-party calls.** The server talks only to the extension on this machine.
 - **The token** comes from the environment (`QIKSY_MCP_TOKEN`). The plugin never reads browser
   profiles, keychains or other tools' credentials.

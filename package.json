@@ -1,6 +1,6 @@
 {
   "name": "qiksy-mcp",
-  "version": "1.89.4",
+  "version": "1.89.5",
   "mcpName": "app.qiksy/bridge",
   "description": "Browser MCP server for the Chrome tab you already have open — your session, your logins. Gives Claude Code, Cursor, Codex and VS Code the live page: findings, forms, failed requests with server bodies.",
   "keywords": [
@@ -49,6 +49,7 @@
     "agent-session.mjs",
     "tokens.mjs",
     "diff.mjs",
+    "outpath.mjs",
     "README.md",
     "AGENT-GUIDE.md",
     "os-mouse.mjs",

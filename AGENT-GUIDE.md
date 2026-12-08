@@ -1,10 +1,13 @@
 # Qiksy bridge — guide for a coding agent
 
-This file installs itself: the first time the bridge runs in a project it lands here and a
-short block pointing at it goes into `CLAUDE.md` / `AGENTS.md` — so the assistant knows what
-the bridge is, what it can do, and, just as important, what it deliberately cannot.
-(`npx qiksy-mcp init` does the same by hand; `QIKSY_MCP_NO_DOCS=1` switches the automatic
-write off.)
+`npx qiksy-mcp init` puts this file here and a short block pointing at it into `CLAUDE.md` /
+`AGENTS.md`, so the assistant knows what the bridge is, what it can do, and, just as
+important, what it deliberately cannot. (`QIKSY_MCP_DOCS=1` in the agent config makes the
+server do the same on its first run in a project; by default it writes nothing on start.)
+
+Files the tools save (`out`, `path`, `draw`, `sheet`) go only into `<project>/qiksy-reports/`,
+`~/.qiksy/` or a folder listed in `QIKSY_OUT_DIRS`; a bare name lands in the reports folder.
+Anything else is refused, and so is overwriting a file this server did not create.
 
 Qiksy connects an agent to **the browser the human already has open**: their real
 profile, their logged-in sessions, the tab they are looking at. It never launches a

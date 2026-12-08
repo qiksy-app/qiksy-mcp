@@ -37,6 +37,7 @@ import { LIBRARIES, datePlan, hintsFor, recipeFor, classifyNode, classifySnapsho
 import { project } from './project.mjs';
 import { recordGap, listGaps, gapInvite, GAPS_FILE } from './gaps.mjs';
 import { reportsDir, reportFileName } from './reports.mjs';
+import { writeOut, writeConfined } from './outpath.mjs';
 import { openTabHere } from './open-tab.mjs';
 import { planFor, runPlan, raiseBrowser, keysPlan, screenshotRegion } from './os-mouse.mjs';
 import { mkdtempSync } from 'node:fs';
@@ -826,6 +827,12 @@ port differ — it never means you should reach for another browser driver.`);
  *   · the pointer lives between markers and nothing outside them is ever touched.
  *   · QIKSY_MCP_NO_DOCS=1 turns the whole thing off.
  *
+ * AND SINCE 1.89.5 IT IS OPT-IN (QIKSY_MCP_DOCS=1). The Hermes catalog review (08.12.2026) put it
+ * plainly: a server that edits the project's CLAUDE.md / AGENTS.md on start, uninvited, is doing
+ * the thing the guards above apologise for — and an MCP server is started by every client that
+ * lists it, in every project, by people who never saw this comment. The explicit path stays
+ * one command long: `npx qiksy-mcp init` writes the same guide and pointer, and says so.
+ *
  * It runs BEFORE the transport connects, so the guide is on disk by the time the first tool call
  * arrives — and the greeting says what happened, because the CLAUDE.md block itself is read at the
  * START of a session and this one is already running: the block lands for the NEXT session, the
@@ -833,7 +840,7 @@ port differ — it never means you should reach for another browser driver.`);
  */
 let docsReport = null;
 function autoInstallDocs() {
-  if (process.env.QIKSY_MCP_NO_DOCS === '1') return;
+  if (process.env.QIKSY_MCP_NO_DOCS === '1' || process.env.QIKSY_MCP_DOCS !== '1') return;
   let dir;
   try {
     dir = process.cwd();
@@ -1361,9 +1368,7 @@ function onConnection(ws, req) {
         const dir = whereReportsGo();
         if (!dir) { reply(false, { error: 'no project folder here — the agent was started outside one, or QIKSY_REPORTS_DIR is off' }); return; }
         const name = basename(String(msg.name || '')).replace(/[^\w.@-]+/g, '-').slice(0, 120) || 'report.html';
-        const full = join(dir, name);
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(full, String(msg.content ?? ''), 'utf8');
+        const full = writeConfined(join(dir, name), String(msg.content ?? ''));
         log(`filed ${name} → ${dir}`);
         reply(true, { path: full });
       } catch (e) {
@@ -5663,10 +5668,7 @@ server.registerTool(
         const marks = d.changed.slice(0, 40).map((c) => ({ kind: 'box', selector: c.selector, label: c.changes[0], colour: 'warn' }));
         const shot = await callExtension('qa_annotate', { tabId, marks }, 150_000).catch(() => null);
         if (shot?.ok && typeof shot.dataUri === 'string') {
-          const { writeFileSync } = await import('node:fs');
-          const { resolve } = await import('node:path');
-          drawnPath = resolve(draw);
-          writeFileSync(drawnPath, Buffer.from(shot.dataUri.slice(shot.dataUri.indexOf(',') + 1), 'base64'));
+          drawnPath = writeOut(draw, Buffer.from(shot.dataUri.slice(shot.dataUri.indexOf(',') + 1), 'base64'));
         }
       }
       return asText(
@@ -6078,10 +6080,9 @@ server.registerTool(
         : {};
       /* Named path wins; otherwise the project's own reports folder — see reportsDir(). */
       const home = out ? null : whereReportsGo();
-      const target = out ? resolve(out) : (home ? join(home, reportFileName(blocks, kind)) : null);
-      if (target) {
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, r.html, 'utf8');
+      const asked = out || (home ? join(home, reportFileName(blocks, kind)) : null);
+      if (asked) {
+        const target = writeOut(asked, r.html);
         /* The funnel's question has been answered by the act itself; it must not ask again. */
         for (const [host, v] of reportFunnel) reportFunnel.set(host, { ...v, built: true });
         return asText({
@@ -6283,9 +6284,7 @@ server.registerTool(
       if (!r || r.ok === false || typeof r.html !== 'string') return asText(r);
       const { html, ...rest } = r;
       if (out) {
-        const full = resolve(out);
-        mkdirSync(dirname(full), { recursive: true });
-        writeFileSync(full, html, 'utf8');
+        const full = writeOut(out, html);
         for (const [host, v] of reportFunnel) reportFunnel.set(host, { ...v, built: true });
         return asText({ ...rest, path: full, note: 'Open it and print to PDF; the structure is the same on paper.' });
       }
@@ -6361,9 +6360,7 @@ server.registerTool(
       const r = await callExtension('qa_report_get', { tabId, name }, 30_000);
       if (!r || r.ok === false || typeof r.html !== 'string') return asText(r);
       if (out) {
-        const full = resolve(out);
-        mkdirSync(dirname(full), { recursive: true });
-        writeFileSync(full, r.html, 'utf8');
+        const full = writeOut(out, r.html);
         return asText({ ok: true, path: full, name: r.name, title: r.title, kind: r.kind, bytes: r.bytes, note: 'Open it and print to PDF; the structure is the same on paper.' });
       }
       return asText(r);
@@ -6424,10 +6421,7 @@ server.registerTool(
         } else {
           const shot = await callExtension('qa_annotate', { tabId, marks: marks.slice(0, 60) }, 150_000).catch((e) => ({ ok: false, error: String(e?.message || e) }));
           if (shot?.ok && typeof shot.dataUri === 'string') {
-            const { writeFileSync } = await import('node:fs');
-            const { resolve } = await import('node:path');
-            drawnPath = resolve(draw);
-            writeFileSync(drawnPath, Buffer.from(shot.dataUri.slice(shot.dataUri.indexOf(',') + 1), 'base64'));
+            drawnPath = writeOut(draw, Buffer.from(shot.dataUri.slice(shot.dataUri.indexOf(',') + 1), 'base64'));
             drawNote = `${r.wires?.length || 0} attached, ${(r.orphans?.length || 0) + (r.invalidWithoutMessage?.length || 0)} not. Green lines are real associations; red boxes are what a screen reader user would never be told.`;
           } else {
             drawNote = `no picture: ${shot?.error || 'the page could not be photographed'}`;
@@ -6465,11 +6459,9 @@ server.registerTool(
       if (!r || r.ok === false) return asText(r);
       const strip = (u) => Buffer.from(String(u).slice(String(u).indexOf(',') + 1), 'base64');
       if (outPath) {
-        const { writeFileSync } = await import('node:fs');
-        const { resolve } = await import('node:path');
-        const base = resolve(outPath).replace(/\.png$/i, '');
-        writeFileSync(`${base}-unfocused.png`, strip(r.before));
-        writeFileSync(`${base}-focused.png`, strip(r.after));
+        const unfocused = writeOut(`${String(outPath).replace(/\.png$/i, '')}-unfocused.png`, strip(r.before));
+        const base = unfocused.replace(/-unfocused\.png$/, '');
+        writeConfined(`${base}-focused.png`, strip(r.after));
         return asText({
           ok: true,
           element: r.element,
@@ -6571,10 +6563,7 @@ server.registerTool(
       if (!r || r.ok === false || typeof r.dataUri !== 'string') return asText(r);
       const b64 = r.dataUri.slice(r.dataUri.indexOf(',') + 1);
       if (outPath) {
-        const { writeFileSync } = await import('node:fs');
-        const { resolve } = await import('node:path');
-        const full = resolve(outPath);
-        writeFileSync(full, Buffer.from(b64, 'base64'));
+        const full = writeOut(outPath, Buffer.from(b64, 'base64'));
         return asText({ ok: true, path: full, drawn: r.drawn, ...(r.hidden ? { hidden: r.hidden } : {}), missed: r.missed, ...(skipped ? { findingsWithoutAPlace: skipped, findingsNote: `${skipped} finding(s) have no selector — a console error or a failed request is not AT a place on the page. They are in qa_findings, not in this picture.` } : {}), width: r.width, height: r.height, note: r.note });
       }
       return {
@@ -6655,15 +6644,13 @@ server.registerTool(
         }
       }
 
-      const { writeFileSync, mkdirSync } = await import('node:fs');
-      const { resolve, dirname, join } = await import('node:path');
-      const { homedir } = await import('node:os');
       let host = 'page';
       try { host = new URL(pageUrl).host.replace(/[^a-z0-9.-]/gi, '') || 'page'; } catch { /* keep the default */ }
       const stamp = (build?.at || new Date().toISOString()).replace(/[:.]/g, '-');
-      const file = resolve(outPath || join(homedir(), '.qiksy', `failures-${host}-${stamp}.html`));
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, renderGallery({ url: pageUrl, shots, build, receipt, at: build?.at || new Date().toISOString() }), 'utf8');
+      const file = writeOut(
+        outPath || join(homedir(), '.qiksy', `failures-${host}-${stamp}.html`),
+        renderGallery({ url: pageUrl, shots, build, receipt, at: build?.at || new Date().toISOString() }),
+      );
 
       const taken = shots.filter((s) => s.dataUri).length;
       return asText({
@@ -7438,9 +7425,7 @@ server.registerTool(
        * result burns the agent's context on bytes whose destination is a file. So the agent
        * names a path and only the receipt comes back. */
       if (outPath && res && typeof res.html === 'string') {
-        const abs = isAbsolute(outPath) ? outPath : resolve(process.cwd(), outPath);
-        mkdirSync(dirname(abs), { recursive: true });
-        writeFileSync(abs, res.html, 'utf8');
+        const abs = writeOut(outPath, res.html);
         return asText({
           ok: true,
           path: abs,
@@ -8624,10 +8609,8 @@ server.registerTool(
         /* THE SAME REASONING AS qa_report'S `path`: this process is ordinary Node with a
            filesystem and the extension is not, and a picture is the one payload where inline
            versus on-disk is the difference between a sentence and a megabyte. */
-        const { writeFileSync, statSync } = await import('node:fs');
-        const { resolve } = await import('node:path');
-        const fullPath = resolve(outPath);
-        writeFileSync(fullPath, Buffer.from(b64, 'base64'));
+        const { statSync } = await import('node:fs');
+        const fullPath = writeOut(outPath, Buffer.from(b64, 'base64'));
         /**
          * AND THE MAP GOES BESIDE IT.
          *
@@ -8643,7 +8626,7 @@ server.registerTool(
           mapPath = fullPath.replace(/\.png$/i, '') + '.map.json';
           /* The stamp and the receipt live in the same sidecar as the map: they are three answers
              about ONE picture, and splitting them into three files is how two of them get lost. */
-          writeFileSync(mapPath, JSON.stringify({ ...r.map, build: r.build, receipt: r.receipt }, null, 1));
+          writeConfined(mapPath, JSON.stringify({ ...r.map, build: r.build, receipt: r.receipt }, null, 1));
         }
         /**
          * AND, WHEN ASKED, THE SEARCHABLE COPY.
@@ -8656,7 +8639,7 @@ server.registerTool(
         if (searchable && r.text?.runs?.length) {
           svgPath = fullPath.replace(/\.png$/i, '') + '.svg';
           const { basename } = await import('node:path');
-          writeFileSync(
+          writeConfined(
             svgPath,
             renderSearchableSvg({
               png: r.dataUri,
@@ -8669,7 +8652,6 @@ server.registerTool(
                  embedding would make a file nobody can send. */
               pngName: basename(fullPath),
             }),
-            'utf8',
           );
         }
         return asText({
@@ -9299,10 +9281,7 @@ server.registerTool(
           });
           const drawn = await callExtension('qa_annotate', { tabId, marks }, 150_000).catch((e) => ({ ok: false, error: String(e?.message || e) }));
           if (drawn?.ok && typeof drawn.dataUri === 'string') {
-            const { writeFileSync } = await import('node:fs');
-            const { resolve } = await import('node:path');
-            sheetPath = resolve(sheet);
-            writeFileSync(sheetPath, Buffer.from(drawn.dataUri.slice(drawn.dataUri.indexOf(',') + 1), 'base64'));
+            sheetPath = writeOut(sheet, Buffer.from(drawn.dataUri.slice(drawn.dataUri.indexOf(',') + 1), 'base64'));
             sheetNote = `${placed.length} stops pinned in order${drawn.missed?.length ? `; ${drawn.missed.length} could not be placed and are named in the walk's trail` : ''}. The numbers are the tab order, the lines are the jumps between them.`;
           } else {
             sheetNote = `no picture: ${drawn?.error || 'the page could not be photographed'}`;
