@@ -1,6 +1,6 @@
 {
   "name": "qiksy-mcp",
-  "version": "1.89.5",
+  "version": "1.90.0",
   "mcpName": "app.qiksy/bridge",
   "description": "Browser MCP server for the Chrome tab you already have open — your session, your logins. Gives Claude Code, Cursor, Codex and VS Code the live page: findings, forms, failed requests with server bodies.",
   "keywords": [
@@ -60,7 +60,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "ws": "^8.18.0",
     "zod": "^4.6.7"
   }

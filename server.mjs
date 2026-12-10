@@ -35,7 +35,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { LIBRARIES, datePlan, hintsFor, recipeFor, classifyNode, classifySnapshot, classifyBehaviour, diffDigest } from './widgets.mjs';
 import { project } from './project.mjs';
-import { recordGap, listGaps, gapInvite, GAPS_FILE } from './gaps.mjs';
+import { recordGap, listGaps, gapInvite, isBareGap, GAPS_FILE } from './gaps.mjs';
 import { reportsDir, reportFileName } from './reports.mjs';
 import { writeOut, writeConfined } from './outpath.mjs';
 import { openTabHere } from './open-tab.mjs';
@@ -1689,14 +1689,33 @@ const asText = (v) => {
   seen.lastReplyAt = Date.now();
   return { content: [...decor(), { type: 'text', text: typeof out === 'string' ? out : JSON.stringify(out, null, 2) }] };
 };
+/* Claude Code keeps only the first and last 5 000 characters of a reply past ~11 000, so a long
+   message must not push the way out into the cut middle: its head, then the help, then its tail. */
+const ERROR_HEAD = 3_000;
 const asError = (e) => {
   const msg = e instanceof Error ? e.message : String(e);
   const help = stuckHelp(msg);
-  return {
-    isError: true,
-    content: [{ type: 'text', text: help ? `${msg}\n\n${JSON.stringify(help, null, 2)}` : msg }],
-  };
+  const helpText = help ? JSON.stringify(help, null, 2) : '';
+  const text = msg.length <= ERROR_HEAD
+    ? (help ? `${msg}\n\n${helpText}` : msg)
+    : `${msg.slice(0, ERROR_HEAD)}…${help ? `\n\n${helpText}` : ''}\n\n[rest of the message, ${msg.length - ERROR_HEAD} characters]\n${msg.slice(ERROR_HEAD, ERROR_HEAD + 3_000)}`;
+  return { isError: true, content: [{ type: 'text', text }] };
 };
+
+/* The same cut applies to a refusal: what to do next goes before the evidence. */
+const LEAD_KEYS = ['ok', 'error', 'reason', 'whatNow', 'nextCall', 'stillWaiting', 'stillNeeded', 'hint'];
+function actionableFirst(v) {
+  const out = {};
+  for (const k of LEAD_KEYS) if (k in v) out[k] = v[k];
+  const bulky = [];
+  for (const [k, val] of Object.entries(v)) {
+    if (k in out) continue;
+    if (val && typeof val === 'object') bulky.push([k, val]);
+    else out[k] = val;
+  }
+  for (const [k, val] of bulky) out[k] = Array.isArray(val) && val.length > 60 ? [...val.slice(0, 60), `…and ${val.length - 60} more`] : val;
+  return out;
+}
 
 /* ── THE MOMENT SOMEBODY SWITCHES DRIVERS ──────────────────────────────────────
  *
@@ -1831,9 +1850,9 @@ function withTrustedNote(v) {
 /** Attach the ladder to a refusal on its way out, so the "no" and the next call arrive together. */
 function withStuckHelp(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v) || v.ok !== false) return v;
-  if (v.whatNow) return v;
+  if (v.whatNow) return actionableFirst(v);
   const help = stuckHelp(`${v.error || ''} ${v.note || ''} ${v.stopped || ''}`.trim() || 'refused');
-  return help ? { ...v, whatNow: help } : v;
+  return actionableFirst(help ? { ...v, whatNow: help } : v);
 }
 
 /* ── PAGE MEMORY, JOURNAL, RECIPES ───────────────────────────────────────────────
@@ -5310,7 +5329,15 @@ means the MCP bridge toggle in the popup is off (or its token/port differ) — o
 turn it on. "Port … is held by a process that is not a Qiksy bridge" means something else owns
 the port and the extension is fine. Report either plainly and stop; do not retry in a loop.`;
 
-const server = new McpServer({ name: 'qiksy', version: VERSION }, { instructions: INSTRUCTIONS });
+/* The SDK's default diagnostics sink is `console`, and Node's console.debug writes to STDOUT, which
+   here is the protocol: one stray line there breaks the client's parser. SDK 2.5 takes a logger. */
+const server = new McpServer(
+  { name: 'qiksy', version: VERSION },
+  {
+    instructions: INSTRUCTIONS,
+    logger: { warn: (...a) => log('[sdk]', ...a), debug: (...a) => process.env.QIKSY_MCP_DEBUG && log('[sdk]', ...a) },
+  },
+);
 
 /* TOOL ANNOTATIONS, in ONE place (1.88.0, research of 24.11.2026). Clients act on them: Claude Code
    runs readOnlyHint calls in parallel and keeps them in plan mode, Codex's `writes` approval mode and
@@ -6709,6 +6736,9 @@ server.registerTool(
       if (!r.ok) return asText(r);
       return asText({
         ...r,
+        ...(isBareGap(r.recorded)
+          ? { notListed: 'This line has neither `url` nor `tried`, so op:"list" leaves it out as unreproducible. Record it again with the page address and what you tried.' }
+          : {}),
         note: 'Written down. Nothing about this call changed the page or the bridge — the gap is a request to the human, and it is answered by shipping a verb, not at runtime.',
       });
     } catch (e) {
@@ -7008,6 +7038,7 @@ server.registerTool(
               .describe('A hostile fixture built in the page — see the single-file `fixture` above'),
             path: z.string().optional().describe('Absolute path to a file on this machine — this process reads it'),
             content: z.string().optional().describe('Base64 file content'),
+            frameId: frameIdArg,
           }),
         )
         .optional()
@@ -7033,9 +7064,10 @@ server.registerTool(
         ),
       path: z.string().optional().describe('Absolute path to a file ON THIS MACHINE — the server reads and encodes it for you. Use this instead of `content` for anything bigger than a few hundred bytes.'),
       content: z.string().optional().describe('Base64 file content, for a file you are holding in memory. Prefer `path`.'),
+      frameId: frameIdArg,
     },
   },
-  async ({ tabId, ref, selector, field, name, mimeType, path, content, fixture, files }, extra) => {
+  async ({ tabId, ref, selector, field, name, mimeType, path, content, fixture, files, frameId }, extra) => {
     const bar = loader(extra, 'attaching the file');
     try {
       /* READING THE FILE HAPPENS HERE, and that is the whole point of the option.
@@ -7060,8 +7092,12 @@ server.registerTool(
            snapshot taken now, exactly like qa_click { name }. */
         let target = f.ref;
         let unresolvedField = null;
+        /* An upload inside an iframe (a Shopify embedded app, a Telegram Mini App) is addressed like
+           every other verb since 1.67: the snapshot that resolves `field` and the attach itself
+           both go to that frame, so a ref from one is valid in the other. */
+        const fid = f.frameId ?? frameId;
         if (!target && !f.selector && f.field) {
-          const snap = await callExtension('qa_snapshot', { tabId }, 30_000);
+          const snap = await callExtension('qa_snapshot', { tabId, frameId: fid }, 30_000);
           rememberSnapshot(tabId, snap);
           const nodes = Array.isArray(snap?.nodes) ? snap.nodes : [];
           const uploads = nodes.filter((n) => n.tag === 'input' && (n.role === 'button' || n.role === 'textbox'));
@@ -7074,7 +7110,7 @@ server.registerTool(
           if (hit) target = hit.node.ref;
           else unresolvedField = f.field;
         }
-        const res = await callExtension('qa_upload', { tabId, ref: target, selector: f.selector, name: fileName, mimeType: type, content: body, fixture: f.fixture }, 30_000);
+        const res = await callExtension('qa_upload', { tabId, ref: target, selector: f.selector, name: fileName, mimeType: type, content: body, fixture: f.fixture, frameId: fid }, 30_000);
         note('upload', tabId, [targetOf(tabId, target, f.selector, { fixture: f.fixture, fileName, mimeType: type, path: f.path })]);
         if (unresolvedField && res && typeof res === 'object') {
           res.note = `"${unresolvedField}" is not in the accessibility tree — its input is hidden (Ant Design's Upload does this), so the file went to the page's FIRST file input. On a step with one upload that is the right one; with several, pass a \`selector\` for the dropzone instead.`;
@@ -8202,8 +8238,11 @@ const SIGN_IN_WAIT_MAX_MS = 300_000;
 /* HOW LONG ONE CALL MAY LAST in this client (1.88.0). Codex ends any tool call after 60 s by default
    (`tool_timeout_sec`), and a sign-in wait held open for five minutes there was cut at one, with the
    person still typing the code. In Codex every wait now answers within 50 s with stillWaiting and the
-   call to repeat, which is the same loop any client already follows. Others keep the long call: they
-   reset their clock on our progress beats. QIKSY_CALL_BUDGET_MS overrides it for any client. */
+   call to repeat, which is the same loop any client already follows. Claude Code (1.90.0) moves any
+   call past two minutes into the background, and a sign-in wait backgrounded there leaves the agent
+   with nothing to answer while the person is still typing, so its waits answer within 110 s. Others
+   keep the long call: they reset their clock on our progress beats. QIKSY_CALL_BUDGET_MS overrides
+   it for any client. */
 function callBudgetMs() {
   const env = Number(process.env.QIKSY_CALL_BUDGET_MS);
   if (env > 0) return env;
@@ -8213,7 +8252,9 @@ function callBudgetMs() {
   } catch {
     /* no handshake (2026-07-28 era): the envelope's name, if any */
   }
-  return /codex|openai|chatgpt/i.test(name) ? Number(process.env.QIKSY_CODEX_BUDGET_MS) || 50_000 : Infinity; // the stand shortens it
+  if (/codex|openai|chatgpt/i.test(name)) return Number(process.env.QIKSY_CODEX_BUDGET_MS) || 50_000; // the stand shortens it
+  if (/claude[-_ ]?code/i.test(name)) return Number(process.env.QIKSY_CLAUDE_BUDGET_MS) || 110_000;
+  return Infinity;
 }
 
 async function waitForAddress(args, extra) {

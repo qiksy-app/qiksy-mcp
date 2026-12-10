@@ -50,6 +50,11 @@ export function recordGap(entry, at) {
   return { ok: true, recorded: row, file: GAPS_FILE };
 }
 
+/* A line with no address AND nothing tried cannot be reproduced or acted on, and until 1.90.0 the
+   bridge's own test harness wrote 35 identical ones into the real log, which made frames look like
+   two thirds of all demand. Such lines stay in the file (it is never rewritten) but are not read. */
+export const isBareGap = (row) => !row?.url && !(Array.isArray(row?.tried) && row.tried.length);
+
 /** Read the log back, newest first. A malformed line is skipped rather than taking the list down. */
 export function listGaps(limit = 50) {
   if (!existsSync(GAPS_FILE)) return [];
@@ -63,7 +68,8 @@ export function listGaps(limit = 50) {
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
-      out.push(JSON.parse(line));
+      const row = JSON.parse(line);
+      if (!isBareGap(row)) out.push(row);
     } catch {
       /* a half-written line from a killed process is not a reason to lose the rest */
     }

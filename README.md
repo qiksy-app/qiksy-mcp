@@ -502,6 +502,10 @@ Codex ends a tool call after 60 seconds by default. The server knows that: in Co
 person (a sign-in, a code from a phone) answers within 50 seconds with `stillWaiting` and the call to
 repeat. `tool_timeout_sec = 330` lets one call wait the full five minutes instead.
 
+Claude Code moves any tool call longer than two minutes into the background, so there the same
+waits answer within 110 seconds with `stillWaiting`, and the agent calls again. `QIKSY_CALL_BUDGET_MS`
+sets the limit for any client.
+
 ### Fewer tools: `QIKSY_TOOLS=core`
 
 Some clients cap the number of tools across all servers (Windsurf at 100, VS Code's local agent at
