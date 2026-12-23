@@ -229,7 +229,8 @@ to clear; report it in one sentence rather than working around it.
 `qa_click` · `qa_type` · `qa_type_many` · `qa_fill_json` · `qa_pick_date` · `qa_pick_path` ·
 `qa_pick_tags` · `qa_pick_range` · `qa_pick_time` · `qa_probe` · `qa_upload` · `qa_press` ·
 `qa_focus_walk` (walks the page Tab by Tab and reports the real keyboard route) ·
-`qa_wait_ready` · `qa_navigate` · `qa_reload` · `qa_open_isolated` · `qa_close_tab` ·
+`qa_wait_ready` · `qa_navigate` (also `go: "back"`/`"forward"`) · `qa_reload` · `qa_window` (phone/tablet/laptop width, then `reset: true`) ·
+`qa_downloads` (the file a click downloaded, with its path) · `qa_open_isolated` · `qa_close_tab` ·
 `qa_recipe_apply` · `qa_scenario_run` · `qa_suite_run` ·
 `qa_hover` (put the pointer on something and LEAVE it there — a tooltip, a hover menu, a row
 that only shows its actions under the cursor) ·

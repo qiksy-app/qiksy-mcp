@@ -1,0 +1,57 @@
+{
+  "name": "qiksy-bridge",
+  "version": "1.91.0",
+  "description": "Browser MCP for the Chrome you already have open, with your logins: snapshot, fill whole forms in one call, click, screenshot, downloads, read console and network errors. Needs the free Qiksy Bridge extension.",
+  "author": {
+    "name": "Qiksy",
+    "email": "hello@qiksy.app",
+    "url": "https://qiksy.app"
+  },
+  "homepage": "https://qiksy.app/qa-copilot/",
+  "repository": "https://github.com/lesnyak-cyber/qiksy-mcp",
+  "license": "MIT",
+  "keywords": [
+    "browser",
+    "chrome",
+    "mcp",
+    "automation",
+    "testing",
+    "forms",
+    "screenshot"
+  ],
+  "skills": "./skills/",
+  "mcpServers": {
+    "qiksy": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "qiksy-mcp@1.91.0",
+        "--port",
+        "7333"
+      ],
+      "env_vars": [
+        "QIKSY_MCP_TOKEN"
+      ],
+      "tool_timeout_sec": 330
+    }
+  },
+  "interface": {
+    "displayName": "Qiksy Bridge",
+    "shortDescription": "Drive the Chrome you already have open, signed in",
+    "longDescription": "Your agent works in your real Chrome tab, with your session and logins, instead of an empty test browser. Read the page as a tree with refs, fill a whole form in one call, click, upload, take screenshots, see what the page downloaded, and read console errors and failed requests with the server's own message.",
+    "developerName": "Qiksy",
+    "category": "Coding",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://qiksy.app/qa-copilot/",
+    "defaultPrompt": [
+      "Open my staging site and fill the sign-up form with test data",
+      "Check this page on a phone width and list what breaks",
+      "Click Export and tell me what is in the downloaded file"
+    ],
+    "brandColor": "#C9A227"
+  }
+}

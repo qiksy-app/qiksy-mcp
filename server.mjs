@@ -28,6 +28,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { WebSocketServer, WebSocket } from 'ws';
 import { z } from 'zod';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { basename, extname, dirname, isAbsolute, resolve, join } from 'node:path';
@@ -1528,7 +1529,33 @@ function finishGate(agent, tool, args) {
   return { args: { ...(args || {}), vouched: true } };
 }
 
+/* A CALL THE CLIENT GAVE UP ON MUST STOP HERE, not run on behind its back (Zed 1.33, Codex and
+   Claude Code all send notifications/cancelled when a call outlives their own timeout). The SDK
+   drops the reply of a cancelled call, but our handlers chain several browser requests — wait,
+   then press «Next»; fill, then advance — and without this the chain kept going: the agent had
+   moved on and a press it no longer expected landed on the page a minute later. Every handler
+   runs inside callScope with its request's AbortSignal, and every browser request checks it. */
+const callScope = new AsyncLocalStorage();
+export const CANCELLED_NOTE = 'cancelled: the client gave up on this call, so the bridge stopped it here and nothing after this point ran. The page was left as it was; read it before acting again.';
+function abortable(p, signal) {
+  if (!signal) return p;
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(new Error(CANCELLED_NOTE));
+    signal.addEventListener('abort', stop, { once: true });
+    p.then(
+      (v) => { signal.removeEventListener('abort', stop); resolve(v); },
+      (e) => { signal.removeEventListener('abort', stop); reject(e); },
+    );
+  });
+}
+
 function callExtension(tool, args, timeoutMs = 15_000, agent = MY_AGENT) {
+  const signal = callScope.getStore()?.signal;
+  if (signal?.aborted) return Promise.reject(new Error(CANCELLED_NOTE));
+  return abortable(callExtensionNow(tool, args, timeoutMs, agent), signal);
+}
+
+function callExtensionNow(tool, args, timeoutMs, agent) {
   /* The gate runs where the call reaches the browser: on the hub. A follower only carries its
      session along, and the hub decides for everybody with one map. */
   if (role !== 'follower') {
@@ -4919,6 +4946,20 @@ async function applyRecipeStep(tabId, step, values, dryRun) {
  * with no release, and the refs stay valid — the extension's ref map still holds every node, so
  * a ref from a filtered view clicks and types exactly as one from the full tree does.
  */
+/* HALF THE BYTES BY DEFAULT (1.91). Until then every snapshot carried the page twice — the
+   indented tree AND the node list — and the size of a snapshot is the first complaint people
+   make about every browser MCP: on a mail client it passed the client's own result limit. The
+   tree holds every ref, role, name and state, which is what the next call needs. The list is
+   kept whenever the caller shows it wants it: boxes (geometry) live only there, a select/omit
+   path naming nodes[] would otherwise come back empty, and a file has no size problem. */
+export function snapshotFormat({ format, geometry, select, omit, path } = {}) {
+  if (format) return format;
+  if (geometry || path) return 'both';
+  const paths = [...(select || []), ...(omit || [])].map(String);
+  if (paths.some((p) => p === 'nodes' || p.startsWith('nodes[') || p.startsWith('nodes.'))) return 'both';
+  return 'tree';
+}
+
 function filterSnapshot(snap, { fieldsOnly, roles, match, within, limit, format }) {
   if (!snap || !Array.isArray(snap.nodes)) return snap;
   const filtering = !!(fieldsOnly || (roles && roles.length) || match || within || limit);
@@ -5372,6 +5413,8 @@ const NEUTRAL = new Set([
   'qa_pick_date', 'qa_pick_path', 'qa_pick_tags', 'qa_pick_time', 'qa_pick_range',
   // raises the window and photographs it from the OS; presses nothing
   'qa_window_shot',
+  // resizes the window / zooms the tab and puts it back; reads the downloads the page made
+  'qa_window', 'qa_downloads',
 ]);
 /* Verbs that touch only the extension's own store or this machine, never the page or the web. */
 const LOCAL_ONLY = new Set([
@@ -5442,7 +5485,10 @@ function legacyExtra(ctx) {
       /* SDK v2 hands handlers `ctx` (ctx.mcpReq._meta, ctx.mcpReq.notify) where v1 handed `extra`
          (extra._meta, extra.sendNotification). The handlers read only those two, so they get them
          back here instead of being rewritten one by one. */
-      (args, ctx) => cb(args, legacyExtra(ctx)),
+      (args, ctx) => {
+        const extra = legacyExtra(ctx);
+        return callScope.run({ signal: extra?.signal }, () => cb(args, extra));
+      },
     );
   };
 }
@@ -7301,20 +7347,30 @@ server.registerTool(
       format: z
         .enum(['both', 'tree', 'nodes'])
         .optional()
-        .describe("Default 'both'. 'tree' is the indented text only — about half the bytes, and enough when you just need refs and names; 'nodes' is the structured list only (each with its cssPath)."),
+        .describe("Default 'tree' — the indented text with every ref, role, name and state, which is what the next call needs. 'nodes' is the structured list only (each with its cssPath and, with geometry, its box); 'both' sends the two, about twice the bytes. Asking for geometry, or naming nodes[] in select/omit, switches the default to 'both'."),
       select: selectArg,
       omit: omitArg,
       frameId: frameIdArg,
+      path: z
+        .string()
+        .optional()
+        .describe('Write the whole snapshot to this file (JSON) and answer with a short summary instead — the way to keep a 40 000-character page out of the conversation and read only the part you need. Relative paths land in the reports folder.'),
     },
   },
-  async ({ tabId, geometry, fields_only, roles, match, within, limit, format, select, omit, frameId }, extra) => {
+  async ({ tabId, geometry, fields_only, roles, match, within, limit, format, select, omit, frameId, path }, extra) => {
     const bar = loader(extra, 'reading the whole page');
     try {
       const snap = await callExtension('qa_snapshot', { tabId, geometry, frameId }, 30_000);
       // Remember the FULL snapshot, not the filtered view: this is what turns a ref back into a
       // field name when the batch that used it is journalled for a recipe.
       rememberSnapshot(tabId, snap);
-      const out = withHello(filterSnapshot(snap, { fieldsOnly: fields_only, roles, match, within, limit, format }), tabId);
+      const fmt = snapshotFormat({ format, geometry, select, omit, path });
+      const out = withHello(filterSnapshot(snap, { fieldsOnly: fields_only, roles, match, within, limit, format: fmt }), tabId);
+      if (!format && fmt === 'tree' && out && typeof out === 'object') out.nodesLeftOut = "each node's cssPath (what `within` takes) and box: pass format:'both'";
+      if (path) {
+        const saved = writeOut(path, JSON.stringify(out, null, 1));
+        return asText({ ok: true, saved, count: out?.count, url: out?.url, ...(out?.modal ? { modal: out.modal } : {}), bytes: JSON.stringify(out).length, note: 'The snapshot is in the file, not here. Read the lines you need from it; the refs in it are live until the next snapshot.' });
+      }
 
       /* TELL THE AGENT WHICH COMPONENT LIBRARY IT IS LOOKING AT (owner ask, 2026-07-29: "можешь как
        * bridge выдавать Клоду информацию как prompt, что это похоже на ant, значит делай так-то").
@@ -8733,16 +8789,18 @@ server.registerTool(
   {
     title: 'Navigate a tab',
     description:
-      'Point a tab at a URL and wait until it is loaded and Qiksy is live again — the ready-wait is built in, so the next step can run straight after. Use it to jump between steps of a flow that are not reachable by clicking.' +
+      'Point a tab at a URL and wait until it is loaded and Qiksy is live again — the ready-wait is built in, so the next step can run straight after. Use it to jump between steps of a flow that are not reachable by clicking. BACK AND FORWARD: pass `go: "back"` or `go: "forward"` instead of a url to walk the tab\'s own history, the way the browser buttons do — the page comes back with the state its history entry kept (a filled search, a scrolled list), which re-typing the address loses.' +
       DRIVE_NOTE,
     inputSchema: {
       tabId: tabIdArg,
-      url: z.string().describe('Absolute http(s) URL'),
+      url: z.string().optional().describe('Absolute http(s) URL. Omit when `go` is given.'),
+      go: z.enum(['back', 'forward']).optional().describe('Walk the tab history instead of opening a url'),
     },
   },
-  async ({ tabId, url }) => {
+  async ({ tabId, url, go }) => {
     try {
-      return asText(await followAfter(await callExtension('qa_navigate', { tabId, url }, 40_000), tabId, 'navigate'));
+      if (!url && !go) return asError(new Error('qa_navigate needs a `url`, or `go: "back"` / `go: "forward"`.'));
+      return asText(await followAfter(await callExtension('qa_navigate', go ? { tabId, go } : { tabId, url }, 40_000), tabId, 'navigate'));
     } catch (e) {
       return asError(e);
     }
@@ -8770,6 +8828,66 @@ server.registerTool(
  * answer routes back through qa_navigate: the reload people mostly want, with the fragment and
  * cache limits named out loud in the reply instead of hidden.
  */
+const NEEDS_191 = (verb) => `${verb} needs the Qiksy extension 1.91 or newer; this browser has an older one. Chrome updates extensions by itself within hours, or the person can press «Update» on chrome://extensions.`;
+
+server.registerTool(
+  'qa_window',
+  {
+    title: 'Resize the window to a screen size',
+    description:
+      'See the page at a phone, tablet or laptop width — in the person\'s real browser, with their logins — and put the window back afterwards. ' +
+      '`preset`: phone (390×844), tablet (820×1180), laptop (1366×768), desktop (1440×900), wide (1920×1080); or `width`/`height` in CSS pixels. ' +
+      'The size asked is the PAGE\'s size (the viewport), not the window\'s: the frame around it is measured and added. Chrome will not draw a window narrower than about 520 px, so a phone width is reached by zooming the tab (200 % on a 780 px area lays the page out at 390 CSS px, the same width a phone gives it); the reply says when it did that. ' +
+      'The reply carries the viewport the page really got — trust that, not the number asked: a small screen can cap it. ' +
+      'THE WINDOW IS THE PERSON\'S: call qa_window { reset: true } when the check is done, and the window, its maximised state and the zoom return to how they were.' +
+      DRIVE_NOTE,
+    inputSchema: {
+      tabId: tabIdArg,
+      preset: z.enum(['phone', 'tablet', 'laptop', 'desktop', 'wide']).optional().describe('A named screen size'),
+      width: z.number().optional().describe('Viewport width in CSS pixels (overrides the preset width)'),
+      height: z.number().optional().describe('Viewport height in CSS pixels'),
+      reset: z.boolean().optional().describe('Put the window and zoom back to how they were before the first resize'),
+    },
+  },
+  async ({ tabId, preset, width, height, reset }) => {
+    try {
+      if (!reset && !preset && !width) return asError(new Error('qa_window needs a `preset`, a `width`, or `reset: true`.'));
+      return asText(await callExtension('qa_window', { tabId, preset, width, height, reset }, 20_000));
+    } catch (e) {
+      if (/unknown tool/i.test(String(e?.message || e))) return asError(new Error(NEEDS_191('qa_window')));
+      return asError(e);
+    }
+  },
+);
+
+server.registerTool(
+  'qa_downloads',
+  {
+    title: 'Files the page downloaded',
+    description:
+      'What the site under test downloaded, and WHERE THE FILE IS on this machine — an invoice, an export, a CSV, a PDF. A button that «did nothing» very often downloaded something. ' +
+      'Typical use: call it with `waitMs: 30000` right after the click that starts a download; it returns once a download has FINISHED (a half-written file is never handed over), with `file` (absolute path), name, mime, size and the address it came from. Then read the file with your own file tools. ' +
+      '`since` (ms epoch, default one minute ago) bounds the list; pass the `now` from a previous reply to see only newer ones. ' +
+      'Only downloads that came from the tab\'s site (or this machine) are listed — never the person\'s other downloads. ' +
+      'Needs the switch «Agent sees downloads» in the Qiksy panel (an optional permission, off by default); when it is off the reply says so, and the person turns it on with one press.',
+    inputSchema: {
+      tabId: tabIdArg,
+      waitMs: z.number().optional().describe('Wait up to this long (max 100000) for a download to finish. Omit to just list.'),
+      since: z.number().optional().describe('Only downloads started after this time (ms since epoch). Default: one minute ago.'),
+    },
+  },
+  async ({ tabId, waitMs, since }) => {
+    try {
+      // Under 110 s so the call stays in the foreground in Claude Code, which backgrounds at two minutes.
+      const wait = Math.min(Math.max(0, Number(waitMs) || 0), 100_000);
+      return asText(await callExtension('qa_downloads', { tabId, waitMs: wait, since }, wait + 15_000));
+    } catch (e) {
+      if (/unknown tool/i.test(String(e?.message || e))) return asError(new Error(NEEDS_191('qa_downloads')));
+      return asError(e);
+    }
+  },
+);
+
 server.registerTool(
   'qa_reload',
   {
