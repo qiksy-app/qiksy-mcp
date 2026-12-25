@@ -1766,6 +1766,9 @@ function stuckHelp(text) {
   const s = String(text || '');
   if (!s) return null;
   let kind = null;
+  /* The person's own answer to «allow this site?». The reply's note already says what to do, and
+     no ladder or way around belongs next to it: the answer IS the outcome. */
+  if (/site-declined|site-not-answered/.test(s)) return null;
   if (/pro[- ]required|consent[- ]required|agent control|"drive"|licence|license/i.test(s)) kind = 'gate';
   else if (/not connected|trial has ended|bridge is closed|held by|taking over|owned this bridge/i.test(s)) kind = 'offline';
   /* «No active tab» and «not in the QA session» are the same dead end as out-of-scope, and they
@@ -5943,7 +5946,7 @@ server.registerTool(
     description:
       'OPEN AN ADDRESS THE BRIDGE WILL NOT NAVIGATE TO. The driving verbs stay inside the site under test on purpose — that refusal is what stops an agent from walking somebody\'s browser onto an arbitrary domain, and it must not be worked around. This is the sanctioned way through it: a NEW tab, beside the ones already open, losing nothing. ' +
       'It goes into the RIGHT BROWSER by construction, not by care: the machine has several Chrome profiles, the extension lives in exactly one, and a tab opened into any other is invisible here — so this finds the window holding a tab the bridge can already see and inserts the new one beside it. Never start a browser yourself instead; a second browser is a DIFFERENT, EMPTY browser with none of the person\'s logins, and everything measured in it stops being the run that was asked for. ' +
-      'Read the answer rather than assuming: `inSession: true` means the tab is yours to drive and carries the tabId to pass to the other verbs; `inSession: false` means it is open and the person has to switch «Agent drives this tab» on for it, because once any tab has been switched on the session is that explicit set. macOS for now; elsewhere it says so and names what to ask for. Free.',
+      'Read the answer rather than assuming: `inSession: true` means the tab is yours to drive and carries the tabId to pass to the other verbs; when the new tab is on a site the agent has not been given, the person is asked ON THAT TAB, «The agent wants to go to <site>. Allow?», and this call waits up to a minute: allowed → `inSession: true` with `allowedByPerson`; `site-declined` / `site-not-answered` is their answer, not a fault to route around. `inSession: false` without either means the question could not be shown, and the person switches «Agent drives this tab» on for it. macOS for now; elsewhere it says so and names what to ask for. Free.',
     inputSchema: {
       url: z.string().describe('The full http(s) address to open. Query strings are fine — nothing here goes through a shell.'),
     },
@@ -5955,7 +5958,12 @@ server.registerTool(
         const r = await callExtension('qa_tabs', {}, 15_000).catch(() => null);
         return Array.isArray(r?.tabs) ? r.tabs : [];
       };
-      return asText(await openTabHere({ url, tabsNow }));
+      /* 100 s: the person gets up to a minute to answer «Allow?» on the new tab. */
+      const askOnTab = (u) => callExtension('qa_site_ask', { url: u }, 100_000);
+      /* THE STAND opens the tab itself in its own Chromium: AppleScript would reach the PERSON'S
+         Chrome instead, so under QIKSY_STAND_OPENS_TABS the script is not run at all. */
+      const standRun = process.env.QIKSY_STAND_OPENS_TABS === '1' ? () => ({ ok: true, said: 'opened in window 1 (stand)' }) : undefined;
+      return asText(await openTabHere({ url, tabsNow, askOnTab, ...(standRun ? { run: standRun } : {}) }));
     } finally {
       bar.stop();
     }
@@ -8950,7 +8958,7 @@ server.registerTool(
   {
     title: 'Navigate a tab',
     description:
-      'Point a tab at a URL and wait until it is loaded and Qiksy is live again — the ready-wait is built in, so the next step can run straight after. Use it to jump between steps of a flow that are not reachable by clicking. BACK AND FORWARD: pass `go: "back"` or `go: "forward"` instead of a url to walk the tab\'s own history, the way the browser buttons do — the page comes back with the state its history entry kept (a filled search, a scrolled list), which re-typing the address loses.' +
+      'Point a tab at a URL and wait until it is loaded and Qiksy is live again — the ready-wait is built in, so the next step can run straight after. Use it to jump between steps of a flow that are not reachable by clicking. BACK AND FORWARD: pass `go: "back"` or `go: "forward"` instead of a url to walk the tab\'s own history, the way the browser buttons do — the page comes back with the state its history entry kept (a filled search, a scrolled list), which re-typing the address loses. ANOTHER SITE: a url on a site the person has not given the agent yet shows them a card on the tab, «The agent wants to go to <site>. Allow?», and this call waits up to a minute for the answer. Allowed → the tab goes there in the same call (`allowedByPerson: true`) and the site is remembered, so the next time there is no question. `site-declined` or `site-not-answered` is the person\'s answer: do not retry it, and do not route around it.' +
       DRIVE_NOTE,
     inputSchema: {
       tabId: tabIdArg,
@@ -8961,7 +8969,9 @@ server.registerTool(
   async ({ tabId, url, go }) => {
     try {
       if (!url && !go) return asError(new Error('qa_navigate needs a `url`, or `go: "back"` / `go: "forward"`.'));
-      return asText(await followAfter(await callExtension('qa_navigate', go ? { tabId, go } : { tabId, url }, 40_000), tabId, 'navigate'));
+      /* 100 s, not 40: a navigation to a site outside the session now waits up to a minute for the
+         person's «Allow» on the tab (1.93), and the call must outlive that wait. */
+      return asText(await followAfter(await callExtension('qa_navigate', go ? { tabId, go } : { tabId, url }, 100_000), tabId, 'navigate'));
     } catch (e) {
       return asError(e);
     }

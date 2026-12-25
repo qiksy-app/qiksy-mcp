@@ -192,9 +192,9 @@ not a reason to switch to another browser driver.
    token.
 3. Give the server the token, any one of these:
    - set `QIKSY_MCP_TOKEN` in the agent's MCP config (the popup's "Copy agent config" button),
-   - or run `npx -y qiksy-mcp@1.92.0 trust <token>` once: every Qiksy server on this computer then accepts
+   - or run `npx -y qiksy-mcp@1.93.0 trust <token>` once: every Qiksy server on this computer then accepts
      that browser, with no restart,
-   - or run `npx -y qiksy-mcp@1.92.0 connect` in the project.
+   - or run `npx -y qiksy-mcp@1.93.0 connect` in the project.
 4. `qa_status` should now answer with the current page.
 
 Tell the person which step is missing in one sentence. The popup switch and the Agent control

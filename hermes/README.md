@@ -40,7 +40,7 @@ Until you switch on **Agent control** in the popup (one confirmation), the agent
   `QIKSY_OUT_DIRS`: anything outside them is refused, and a file that is already there is
   overwritten only if this server created it.
 - **Writes nothing into your project on start.** The agent guide (`.claude/qiksy-bridge.md` plus a
-  pointer in `CLAUDE.md` / `AGENTS.md`) is written only when you run `npx -y qiksy-mcp@1.92.0 init`
+  pointer in `CLAUDE.md` / `AGENTS.md`) is written only when you run `npx -y qiksy-mcp@1.93.0 init`
   or set `QIKSY_MCP_DOCS=1`.
 - **Marked untrusted for Hermes.** `plugin.json` declares the server `untrusted`, so Hermes asks
   before an action in your signed-in tabs.

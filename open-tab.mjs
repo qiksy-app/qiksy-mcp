@@ -139,6 +139,7 @@ export async function openTabHere({
   chromes = listChromes,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   tries = 8,
+  askOnTab = null,
 }) {
   const clean = safeUrl(url);
   if (!clean) return { ok: false, error: 'bad-url', note: 'Only http:// and https:// addresses can be opened this way.' };
@@ -223,7 +224,30 @@ export async function openTabHere({
    * has switched «Agent drives this tab» on anywhere, the session is that explicit set and a new
    * tab is not in it. Reporting «opened» and stopping would leave the agent measuring a tab it
    * cannot see and blaming the bridge, which is the exact failure this verb was built to end.
+   *
+   * ASK ON THE TAB ITSELF (1.93). The way in used to be the popup's «Agent drives this tab»
+   * switch, which nobody finds unprompted (owner, 26.12.2026). Now the new tab shows «The agent
+   * wants to go to <site>. Allow?», and one press puts it in the session; this call waits for it.
    */
+  if (askOnTab) {
+    const asked = await askOnTab(clean).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+    if (asked?.ok && asked.tabId) {
+      return { ok: true, tabId: asked.tabId, url: asked.url || clean, inSession: true, allowedByPerson: asked.allowedByPerson, said: said.said, note: 'The person allowed this site on the tab itself. The tab is yours: pass this tabId to the other verbs.' };
+    }
+    if (asked?.error === 'site-declined' || asked?.error === 'site-not-answered') {
+      return {
+        ok: false,
+        tabId: null,
+        inSession: false,
+        error: asked.error,
+        said: said.said,
+        note:
+          asked.error === 'site-declined'
+            ? `The tab is open, and the person was asked on it whether the agent may work on ${wantOrigin} and said no. Do not ask again in this run.`
+            : `The tab is open and the question «Allow?» is waiting on it; nobody answered within a minute. Tell the person in one line that the question is on the new tab, then call qa_tabs: the tab appears there the moment they allow it.`,
+      };
+    }
+  }
   return {
     ok: true,
     tabId: null,
