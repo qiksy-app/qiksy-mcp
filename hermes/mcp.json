@@ -6,7 +6,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "qiksy-mcp@1.91.0",
+        "qiksy-mcp@1.92.0",
         "--port",
         "7333"
       ],

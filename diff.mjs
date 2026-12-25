@@ -25,6 +25,50 @@ function canvasNormaliser() {
 var normalise = canvasNormaliser();
 
 // src/content/page-state.ts
+function cellOf(n) {
+  const s = ` ${n.state} `;
+  if (s.includes(" hidden ")) return "hidden";
+  if (s.includes(" disabled ")) return "disabled";
+  return "enabled";
+}
+var INERT = /* @__PURE__ */ new Set(["h1", "h2", "h3", "heading", "img"]);
+var CONTAINERS = /* @__PURE__ */ new Set(["main", "nav", "header", "footer", "table", "dialog", "alert", "navigation", "banner", "contentinfo"]);
+function roleMatrix(states) {
+  const logins = Object.keys(states);
+  const rows = /* @__PURE__ */ new Map();
+  for (const login of logins) {
+    const seen = /* @__PURE__ */ new Set();
+    for (const n of states[login].nodes) {
+      if (!n.name || CONTAINERS.has(n.role)) continue;
+      const key = `${n.role}|${n.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let row = rows.get(key);
+      if (!row) {
+        row = { what: n.name, role: n.role, cells: {} };
+        rows.set(key, row);
+      }
+      row.cells[login] = INERT.has(n.role) ? cellOf(n) === "hidden" ? "hidden" : "enabled" : cellOf(n);
+    }
+  }
+  const differ = [];
+  let same = 0;
+  for (const row of rows.values()) {
+    for (const login of logins) row.cells[login] ??= "absent";
+    const values = new Set(Object.values(row.cells));
+    if (values.size > 1) differ.push(row);
+    else same++;
+  }
+  const weight = (r) => {
+    const v = Object.values(r.cells);
+    return new Set(v).size * 4 + (v.includes("enabled") ? 2 : 0) + (v.includes("disabled") ? 1 : 0);
+  };
+  differ.sort((a, b) => weight(b) - weight(a));
+  const landed = {};
+  for (const login of logins) landed[login] = states[login].url;
+  const capped = logins.filter((l) => states[l].capped);
+  return { ok: true, logins, landed, differ, same, ...capped.length ? { capped } : {} };
+}
 var MOVE_THRESHOLD = 2;
 function diffStates(before, after) {
   const bySelector = new Map(before.nodes.map((n) => [n.selector, n]));
@@ -69,5 +113,6 @@ function diffStates(before, after) {
   };
 }
 export {
-  diffStates
+  diffStates,
+  roleMatrix
 };

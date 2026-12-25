@@ -615,17 +615,19 @@ real logins. Full guide: [${guidePath}](${guidePath}).
 
 **Order of preference, and it is not a tie.** For anything that happens in a browser, reach for
 the \`qa_*\` tools first — every time, including when another browser driver is configured in this
-project. Hand over to a different driver only after the bridge has genuinely run out of road, and
-only in this order: (1) name out loud which of the two missing capabilities the task needs
-(**pixels** or **eval** — see below), (2) look at what the environment actually offers, (3) say
-which tool you are switching to and why, (4) go back to the bridge for the rest of the run. A
-control that refused, an unfamiliar widget or a slow page is NOT running out of road.
+project. Pictures are \`qa_screenshot\` and your own JavaScript is \`qa_eval\` (1.92+), so neither
+is a reason to leave. Hand over to a different driver only after the bridge has genuinely run
+out of road: say what is missing and which tool you are switching to, and go back to the bridge
+for the rest of the run. A control that refused, an unfamiliar widget or a slow page is NOT
+running out of road.
 
 - **Do not switch to another browser driver** (Playwright, Puppeteer, Selenium, CDP) because a
   control looked unfamiliar or refused once. A second driver opens a DIFFERENT, EMPTY browser —
   none of these logins are in it, so the run stops being the test that was asked for.
-- Only **one** thing is genuinely absent now: **eval** (no arbitrary
-  JS — a Web Store requirement). Need one of them? Say which, and let the human decide.
+- **Your own JavaScript is \`qa_eval { code }\`**: it needs «Agent control» and, once, «Allow User
+  Scripts» on the extension's card (the card opens by itself). Reach for the named verbs first.
+- **«It just broke» → \`qa_blackbox\`** (the tab's last minutes); **«who sees what» →
+  \`qa_role_diff\`** across isolated logins.
 - **A form is one call**: \`qa_fill_json { fields: { "Label": "value" }, advance: "Next" }\` — custom
   dropdowns, calendars, cascaders, trees, tags and time included.
 - **A control refuses → the ladder**, in order: \`qa_probe { name }\` (what is this widget and which
@@ -1826,7 +1828,7 @@ function stuckHelp(text) {
           'background tab? custom popovers only render in the foreground — qa_focus_tab, then retry.',
         ],
         stayHere:
-          'A control that refuses is a rung on this ladder, not a missing capability. Do not switch to Playwright/Puppeteer/CDP over it: that opens a DIFFERENT, empty browser without the human\'s logins, and the rest of the run stops being the test they asked for. If you genuinely need pixels or arbitrary JS — the only two things absent here — say so and let them decide.',
+          'A control that refuses is a rung on this ladder, not a missing capability. Do not switch to Playwright/Puppeteer/CDP over it: that opens a DIFFERENT, empty browser without the human\'s logins, and the rest of the run stops being the test they asked for. Pixels are qa_screenshot and your own JavaScript is qa_eval, so neither is a reason to leave either.',
         /* AND WHEN IT REALLY IS A MISSING CAPABILITY, THERE IS A PLACE TO PUT IT.
          *
          * The ladder above answers the common case: the control can be driven and the call was
@@ -3194,11 +3196,11 @@ function greeting(tabId) {
       'open a page that is not open yet (qa_open_tab { url }) — do it yourself, do not ask the human',
       'the full manual, or one topic of it, is qa_help — call it before guessing',
     ],
-    cannot: 'no arbitrary JavaScript — every verb names an element, never a program. Pictures I do have: qa_screenshot photographs the page or one element, but only while the tab is in FRONT, because the browser photographs the active tab and I refuse to hand over a different one.',
+    cannot: 'pass a captcha, or reach into a cross-origin frame from outside it. Pictures I do have (qa_screenshot, while the tab is in FRONT, because the browser photographs the active tab). Your own JavaScript I run too (qa_eval), once the person has switched it on in the panel.',
     ifSomethingRefuses:
       'take the ladder, do not change tool: qa_probe { name } says what the widget is and which verb drives it · raw:true writes the value straight in · qa_pick_date/time/range/path/tags each drive one shape · every verb also accepts a CSS selector. Another browser driver would open an EMPTY browser without these logins, so it is not a fallback — it is a different test.',
     iGoFirst:
-      'For anything in a browser, I am the first tool in this project — even where another driver is configured. Hand over only when the task needs one of the two things I do not have (a picture, or arbitrary JS): say which one, look at what the environment offers, name the tool you are switching to, then come back here for the rest.',
+      'For anything in a browser, I am the first tool in this project — even where another driver is configured. Pictures (qa_screenshot) and your own JavaScript (qa_eval) are here too, so neither is a reason to hand over; if something genuinely is missing, say what, record it with qa_gap, and let the person decide.',
     ...(docsReport ? { iJustWroteTheDocs: docsReport } : {}),
     onThisHost:
       known.length
@@ -5041,7 +5043,7 @@ function filterSnapshot(snap, { fieldsOnly, roles, match, within, limit, format 
  * `scripts/test-instructions.mjs` holds the length and the facts it must carry. */
 const INSTRUCTIONS = `Qiksy is your BROWSER for this session: it drives the Chrome the user already has open, with their
 profile, logins and tabs. Never start Playwright, Puppeteer or a CDP browser instead: that one is
-empty, without their logins. Only arbitrary JavaScript is missing here; pictures are not (qa_screenshot).
+empty, without their logins. Pictures are qa_screenshot; your own JavaScript is qa_eval.
 
 FIRST CALLS: qa_tabs (the tabs you may work in, each with a tabId), then qa_snapshot (the page as an
 accessibility tree with refs).
@@ -5115,10 +5117,11 @@ for this session. Do not start, propose or switch to a second browser driver (Pl
 Puppeteer, Selenium, a raw CDP client) because something here looked unfamiliar or refused once.
 Another driver opens a DIFFERENT, EMPTY browser: the logins, cookies, SSO session and app state
 the user is actually testing are not in it, so the run stops meaning what they asked for — and
-they usually find out from the results, not from you. Exactly ONE thing is genuinely absent here:
-EVAL (no arbitrary JavaScript; that is a Web Store requirement, which is why every verb names an
-ELEMENT, never a program). PICTURES ARE NOT ON THAT LIST — qa_screenshot is above. If a task truly
-needs eval, say so and let the user decide.
+they usually find out from the results, not from you. Nothing on the usual list is absent any
+more: PICTURES are qa_screenshot, and YOUR OWN JAVASCRIPT is qa_eval (since 1.92) — the page's
+globals, an app store's state, a computed value no verb names. Reach for the named verbs first
+(they answer with names and diffs, and survive a re-render); qa_eval is for what no verb covers.
+It needs two switches the person turns on once (see qa_eval); when it answers eval-off, relay that.
 Everything else that looks impossible is a verb on the map or a rung on the ladder below.
 
 ORDER OF PREFERENCE, AND IT IS NOT A TIE. Anything that happens in a browser starts here — every
@@ -5294,9 +5297,14 @@ does NOT stop at the first failure, because a set is only worth running when you
 all of it. Start with dry_run:true — it resolves every step of every recipe, touches nothing, and is
 the honest way to ask "do these still fit" before running them against real data.
 
-WHAT IS GENUINELY NOT HERE: arbitrary JavaScript execution — a Web Store requirement, not an
-oversight, and the reason every verb above is a closed vocabulary: you name an element, never a
-program. Screenshots USED to be on this list and are not any more: qa_screenshot returns a real
+JAVASCRIPT OF YOUR OWN: qa_eval { code } runs it in the tab (world MAIN by default, so the page's
+own globals are there) and returns the value as JSON; await works and a promise is waited for.
+An expression is returned as is; for several statements write the return yourself. It goes through
+chrome.userScripts, the Web Store's sanctioned door for code the person brings, so the person turns
+it on once: «Agent control» in the Qiksy panel (which also asks for it), then «Allow User Scripts»
+on the extension's card, which opens by itself. Until then it answers eval-off or user-scripts-off with the words to relay. Prefer the named
+verbs where one exists: they report what changed, and a script does not.
+Screenshots USED to be listed here as missing and are not any more: qa_screenshot returns a real
 picture of the page or of one element. It has one condition, and it is not a formality — the
 browser photographs the window's ACTIVE tab, so a background tab cannot be photographed and the
 extension refuses rather than quietly photographing whichever page is in front. Driving a
@@ -5391,7 +5399,7 @@ const server = new McpServer(
 const READ_ONLY = new Set([
   'qa_tabs', 'qa_status', 'qa_findings', 'qa_export', 'qa_snapshot', 'qa_read', 'qa_collect', 'qa_styles',
   'qa_axe', 'qa_frames', 'qa_screenshot', 'qa_help', 'qa_wait_ready', 'qa_wait_for', 'qa_watch', 'qa_steps',
-  'qa_diff', 'qa_width_law', 'qa_odd_one_out', 'qa_wiring', 'qa_shot_list', 'qa_shot_read', 'qa_draft',
+  'qa_diff', 'qa_width_law', 'qa_odd_one_out', 'qa_wiring', 'qa_shot_list', 'qa_shot_read', 'qa_draft', 'qa_blackbox',
   'qa_reports', 'qa_report_get', 'qa_recipe_list', 'qa_scenarios', 'qa_scenario_get', 'qa_webmcp_list',
 ]);
 const DESTRUCTIVE = new Set([
@@ -5404,6 +5412,10 @@ const DESTRUCTIVE = new Set([
   'qa_webmcp_call',
   // the operating system's own mouse and keyboard: press and type anything, so destructive
   'qa_real_mouse', 'qa_real_keys',
+  // the agent's own script: it can press, send and delete anything the page can
+  'qa_eval',
+  // moves every login to an address, and an address can be an action (a GET that logs out or deletes)
+  'qa_role_diff',
 ]);
 /* They act on the page or the browser, but cannot press anything in the app: open or raise a tab,
    draw on top of the page, hover, write a value without submitting, answer a request from a rule. */
@@ -5760,6 +5772,155 @@ server.registerTool(
       return asError(e);
     } finally {
       bar.stop();
+    }
+  },
+);
+
+/*
+ * WHO SEES WHAT — one page through several logins at once (owner 25.12.2026, the council's first
+ * pick: nobody else has it). The isolated sessions were already here and so was the state a diff is
+ * made of; what was missing was laying them side by side. Navigation is the only acting step, and it
+ * goes through the extension's own qa_navigate, so the «Agent control» consent and the site scope
+ * apply exactly as they do to a hand-driven run.
+ */
+const escHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+function roleMatrixHtml(m, page, bounced = []) {
+  const mark = { enabled: '✓', disabled: 'disabled', hidden: 'hidden', absent: '—' };
+  const sentTo = (l) => {
+    try {
+      return new URL(m.landed[l]).pathname;
+    } catch {
+      return m.landed[l];
+    }
+  };
+  const head = m.logins.map((l) => `<th>${escHtml(l)}${bounced.includes(l) ? `<br><small>sent to ${escHtml(sentTo(l))}</small>` : ''}</th>`).join('');
+  const rows = m.differ
+    .map((r) => `<tr><td>${escHtml(r.what)} <small>${escHtml(r.role)}</small></td>${m.logins.map((l) => `<td class="${r.cells[l]}">${mark[r.cells[l]]}</td>`).join('')}</tr>`)
+    .join('');
+  const landed = m.logins.map((l) => `<li><b>${escHtml(l)}</b>: ${escHtml(m.landed[l])}</li>`).join('');
+  return `<!doctype html><meta charset="utf-8"><title>Who sees what: ${escHtml(page)}</title>
+<style>body{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#1b1b1f}table{border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px 10px;text-align:left}th{background:#f4f4f6}td.enabled{background:#e8f6ec}td.disabled{background:#fff6e0}td.hidden,td.absent{color:#888}small{color:#888}</style>
+<h1>Who sees what</h1><p>${escHtml(page)} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')}</p>
+<p>${m.differ.length} controls differ between the logins, ${m.same} are the same for everyone.</p>
+<table><tr><th>Control</th>${head}</tr>${rows}</table><h2>Where each login landed</h2><ul>${landed}</ul>`;
+}
+
+server.registerTool(
+  'qa_role_diff',
+  {
+    title: 'Who sees what: one page through several logins',
+    description:
+      'THE PERMISSIONS CHECK NOBODY DOES BY HAND. Open the logins first with qa_open_isolated { sessions: ["admin","manager","guest"] } and let each sign in; then this takes the SAME page in every one of them and returns ONE table: each control that differs between the logins, and for each login whether it is enabled, disabled, hidden or absent. The guest who still sees «Delete», the manager whose «Export» is live — those are the rows it puts first. ' +
+      'Controls are matched by role and accessible name, never by position, so an admin with three extra menu items does not turn every button into a «different» one. Rows that are the same for everyone come back as a count. ' +
+      '`url` (absolute, or a path like "/settings" resolved on each tab\'s own site) moves every login there first; omit it to compare the pages as they stand. `landed` tells you where each login really ended up: a guest bounced to /login is itself the answer. `path` writes the table as one HTML file for a report.' +
+      DRIVE_NOTE,
+    inputSchema: {
+      sessions: z.array(z.string()).optional().describe('Which isolated logins to compare, by name. Omit for every isolated login that is open.'),
+      tabs: z.record(z.string(), z.number().int()).optional().describe('Or name tabs yourself: { "me": 123, "guest": 456 } — the way to include your own ordinary tab next to isolated ones'),
+      url: z.string().optional().describe('Move every login to this page first: absolute, or a path such as "/settings"'),
+      path: z.string().optional().describe('Write the table as an HTML file here (relative paths land in the reports folder)'),
+      select: selectArg,
+      omit: omitArg,
+    },
+  },
+  async ({ sessions, tabs, url, path, select, omit }, extra) => {
+    const bar = loader(extra, 'comparing the logins');
+    try {
+      const listed = await callExtension('qa_tabs', {}, 15_000);
+      const all = Array.isArray(listed?.tabs) ? listed.tabs : [];
+      const picked = {};
+      for (const [name, id] of Object.entries(tabs ?? {})) picked[name] = all.find((t) => t.tabId === id);
+      const wanted = sessions ?? (tabs ? [] : [...new Set(all.map((t) => t.isolatedSession).filter(Boolean))]);
+      for (const name of wanted) picked[name] = all.find((t) => t.isolatedSession === name);
+      const missing = Object.keys(picked).filter((n) => !picked[n]);
+      if (missing.length || Object.keys(picked).length < 2) {
+        return asText({
+          ok: false,
+          error: missing.length ? 'no-such-login' : 'need-two-logins',
+          ...(missing.length ? { missing } : {}),
+          open: all.filter((t) => t.isolatedSession).map((t) => t.isolatedSession),
+          whatNow: 'Open the logins first: qa_open_isolated { url, sessions: ["admin","guest"] }, let each sign in, then call this again. Your own ordinary tab can join through `tabs: { "me": <tabId> }`.',
+        });
+      }
+      const states = {};
+      const failed = {};
+      for (const [name, tab] of Object.entries(picked)) {
+        if (url) {
+          let target;
+          try {
+            target = new URL(url, tab.url).href;
+          } catch {
+            return asError(new Error(`"${url}" is not a page address`));
+          }
+          const moved = await callExtension('qa_navigate', { tabId: tab.tabId, url: target }, 40_000);
+          if (moved?.ok === false) {
+            failed[name] = moved.error || 'navigate refused';
+            if (/consent/i.test(String(moved.error))) return asText({ ...moved, login: name });
+            continue;
+          }
+        }
+        const state = await callExtension('qa_page_state', { tabId: tab.tabId }, 30_000);
+        if (!state || state.ok === false) failed[name] = state?.error || 'could not read the page';
+        else states[name] = state;
+      }
+      if (Object.keys(states).length < 2) return asText({ ok: false, error: 'not-enough-pages', failed });
+      const { roleMatrix } = await import('./diff.mjs');
+      const m = roleMatrix(states);
+      const bounced = url
+        ? Object.entries(m.landed)
+            .filter(([, at]) => {
+              try {
+                return new URL(at).pathname !== new URL(url, at).pathname;
+              } catch {
+                return false;
+              }
+            })
+            .map(([l]) => l)
+        : [];
+      const written = path ? writeOut(path, roleMatrixHtml(m, url ?? Object.values(m.landed)[0], bounced)) : null;
+      return asText(
+        project(
+          {
+            ...m,
+            ...(bounced.length ? { bounced, bouncedNote: 'These logins did not stay on the page asked for (redirected, usually to sign-in or a «no access» page). Their column says what THAT page holds.' } : {}),
+            ...(Object.keys(failed).length ? { failed } : {}),
+            ...(written ? { path: written } : {}),
+            note: 'Each row is one control that differs: enabled / disabled / hidden / absent per login. Text content is not compared, only which controls exist and whether they can be used.',
+          },
+          { select, omit },
+        ),
+      );
+    } catch (e) {
+      return asError(e);
+    } finally {
+      bar.stop();
+    }
+  },
+);
+
+server.registerTool(
+  'qa_blackbox',
+  {
+    title: 'The black box: what happened in this tab in the last minutes',
+    description:
+      'FOR «IT JUST BROKE». Every other read answers about now; by the time a person reports a bug the error has scrolled away, the page has reloaded and the click that caused it is a memory. The tabs given to the agent keep a short tape from the first moment of every page load: navigations and reloads, clicks (with whether the person or the agent made them), which field was changed, failed requests, thrown errors, console errors, native dialogs. ' +
+      'This returns the last `minutes` of it, oldest first, each line with how long ago it was, and `firstFailure` names the first error together with the action right before it, which is usually the cause. ' +
+      'Values are never on the tape (a field is named, never what was typed into it; a password field is not named at all), only the agent\'s tabs and isolated logins are recorded, and the tape lives in browser memory that empties when the browser closes. Reading is free.',
+    inputSchema: {
+      tabId: tabIdArg,
+      minutes: z.number().optional().describe('How far back, 1 to 15 minutes, default 5'),
+      select: selectArg,
+      omit: omitArg,
+    },
+  },
+  async ({ tabId, minutes, select, omit }) => {
+    try {
+      const r = await callExtension('qa_blackbox', { tabId, minutes }, 15_000);
+      if (r?.ok === false && /unknown tool/i.test(String(r.error))) return asError(new Error('qa_blackbox needs the Qiksy extension 1.92 or newer; this browser has an older one.'));
+      return asText(project(r, { select, omit }));
+    } catch (e) {
+      return asError(e);
     }
   },
 );
@@ -8869,7 +9030,7 @@ server.registerTool(
       'Typical use: call it with `waitMs: 30000` right after the click that starts a download; it returns once a download has FINISHED (a half-written file is never handed over), with `file` (absolute path), name, mime, size and the address it came from. Then read the file with your own file tools. ' +
       '`since` (ms epoch, default one minute ago) bounds the list; pass the `now` from a previous reply to see only newer ones. ' +
       'Only downloads that came from the tab\'s site (or this machine) are listed — never the person\'s other downloads. ' +
-      'Needs the switch «Agent sees downloads» in the Qiksy panel (an optional permission, off by default); when it is off the reply says so, and the person turns it on with one press.',
+      'Needs an optional permission that «Agent control» in the Qiksy panel asks for (on extension 1.91 it is a separate switch, «Agent sees downloads»); when it is missing the reply says so, and the person turns it on with one press.',
     inputSchema: {
       tabId: tabIdArg,
       waitMs: z.number().optional().describe('Wait up to this long (max 100000) for a download to finish. Omit to just list.'),
@@ -8883,6 +9044,37 @@ server.registerTool(
       return asText(await callExtension('qa_downloads', { tabId, waitMs: wait, since }, wait + 15_000));
     } catch (e) {
       if (/unknown tool/i.test(String(e?.message || e))) return asError(new Error(NEEDS_191('qa_downloads')));
+      return asError(e);
+    }
+  },
+);
+
+server.registerTool(
+  'qa_eval',
+  {
+    title: 'Run your own JavaScript in the page',
+    description:
+      'Run JavaScript you write in the tab and get the value back as JSON — the page\'s own globals, an app store\'s state (window.__store, a React fiber, a feature flag), a computed number no verb names, a quick DOM census. ' +
+      'An expression is returned as is (`document.title`, `[...document.querySelectorAll("tr")].length`); for several statements write `return` yourself. `await` works, and a returned promise is waited for (up to `timeoutMs`, default 10000, max 60000). ' +
+      'DOM nodes come back as a short description (<tag#id.class> text), functions as their name, cycles as [circular]; a value over 60 000 characters of JSON is cut and the reply says so. A throw comes back as ok:false with the message and the first lines of the stack. ' +
+      '`world`: MAIN (default) shares the page\'s JavaScript, so its globals are there; USER_SCRIPT is a separate world that sees the same DOM but none of the page\'s variables, and the page cannot see yours. `frameId` (from qa_frames) runs it inside one frame. ' +
+      'PREFER THE NAMED VERBS WHERE ONE EXISTS: qa_click / qa_fill_json report what changed and survive a re-render, and a script reports only what you return. Use this for what no verb covers. ' +
+      'It goes through chrome.userScripts, the Web Store\'s sanctioned door for code a person brings, so it is OFF until the person turns it on once: «Agent control» in the Qiksy panel (which asks Chrome for the permission), then «Allow User Scripts» on the extension\'s card, which opens by itself, in chrome://extensions (Chrome 138+; older Chrome: Developer mode). Until then the reply is eval-off or user-scripts-off with the words to relay; do not look for another way in. Needs Chrome 135+.' +
+      DRIVE_NOTE,
+    inputSchema: {
+      code: z.string().describe('The JavaScript: an expression, or a function body with `return`. `await` is allowed.'),
+      tabId: tabIdArg,
+      world: z.enum(['MAIN', 'USER_SCRIPT']).optional().describe('MAIN (default): the page\'s own JS world, globals included. USER_SCRIPT: a separate world over the same DOM.'),
+      frameId: z.number().int().optional().describe('Run inside this frame (from qa_frames). Omit for the page itself.'),
+      timeoutMs: z.number().optional().describe('Give a returned promise this long (default 10000, max 60000).'),
+    },
+  },
+  async ({ code, tabId, world, frameId, timeoutMs }) => {
+    try {
+      const wait = Math.min(Math.max(500, Number(timeoutMs) || 10_000), 60_000);
+      return asText(await callExtension('qa_eval', { code, tabId, world, frameId, timeoutMs: wait }, wait + 15_000));
+    } catch (e) {
+      if (/unknown tool/i.test(String(e?.message || e))) return asError(new Error(`qa_eval needs the Qiksy extension 1.92 or newer; this browser has an older one. Chrome updates extensions by itself within hours, or the person can press «Update» on chrome://extensions.`));
       return asError(e);
     }
   },

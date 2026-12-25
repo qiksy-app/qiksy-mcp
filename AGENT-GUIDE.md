@@ -30,12 +30,14 @@ DIFFERENT, EMPTY browser: none of these logins, cookies or SSO sessions are in i
 run stops being the test that was asked for, and the human usually finds that out from the
 results rather than from you.
 
-Exactly **one** thing is genuinely absent here:
+**Your own JavaScript is here too** (1.92+): `qa_eval { code }` runs it in the tab and returns
+the value as JSON, with the page's own globals in reach (world MAIN). It goes through
+`chrome.userScripts`, so the person switches it on once: «Agent control» in the panel, then
+«Allow User Scripts» on the extension's card, which opens by itself. Until then it answers `eval-off` or
+`user-scripts-off` with the words to relay. Prefer the named verbs where one exists: they
+report what changed, and a script reports only what you return.
 
-- **eval** — no arbitrary JavaScript, by design (a Web Store requirement). It is why every
-  verb names an ELEMENT and never a program.
-
-**Pixels used to be on that list and are not any more.** `qa_screenshot` photographs the page
+**Pixels used to be listed as missing and are not any more.** `qa_screenshot` photographs the page
 or one element and hands back a real picture — with the Qiksy panel hidden and password and
 card fields covered before the frame is taken. It has one condition, and it is not a
 formality: the browser photographs the window's **active** tab, so a background tab cannot be
@@ -230,7 +232,7 @@ to clear; report it in one sentence rather than working around it.
 `qa_pick_tags` · `qa_pick_range` · `qa_pick_time` · `qa_probe` · `qa_upload` · `qa_press` ·
 `qa_focus_walk` (walks the page Tab by Tab and reports the real keyboard route) ·
 `qa_wait_ready` · `qa_navigate` (also `go: "back"`/`"forward"`) · `qa_reload` · `qa_window` (phone/tablet/laptop width, then `reset: true`) ·
-`qa_downloads` (the file a click downloaded, with its path) · `qa_open_isolated` · `qa_close_tab` ·
+`qa_downloads` (the file a click downloaded, with its path) · `qa_eval` (your own JavaScript, 1.92+) · `qa_open_isolated` · `qa_close_tab` ·
 `qa_recipe_apply` · `qa_scenario_run` · `qa_suite_run` ·
 `qa_hover` (put the pointer on something and LEAVE it there — a tooltip, a hover menu, a row
 that only shows its actions under the cursor) ·
@@ -293,6 +295,15 @@ form. A 2FA prompt or a captcha is theirs — stop and say so.
 `qa_open_isolated` gives a login its own cookie jar in the SAME browser, so several accounts
 run side by side; `qa_tabs` hands you a `tabId` for each. A tool answering `out-of-scope` means
 the tab was never attached — ask for it, don't reach around it.
+
+**«It just broke»** (1.92+): `qa_blackbox { minutes: 5 }` before anything else. It is the tab's
+tape of the last minutes (loads, clicks, changed fields, failed requests, errors) with the first
+failure and the action right before it already named, so you do not ask the person to remember.
+
+**Who sees what** (1.92+): with the logins open and signed in, `qa_role_diff { url: "/settings" }`
+takes that page in every one of them and returns one table of the controls they disagree on,
+enabled / disabled / hidden / absent per login. A permissions check is this ONE call, not a
+snapshot per login compared from memory.
 
 ---
 
@@ -456,8 +467,8 @@ anything irreversible. Tell the human where the file is: it is theirs to edit or
   rather than pixels, which is a different statement: when a judgement needs to SEE the
   rendering — is this the right shade, does that shadow look right — `qa_focus_tab` then
   `qa_screenshot` answers it, and `qa_shot_mark` draws on the result.
-- **No arbitrary JavaScript.** No `evaluate`, by design (a Web Store requirement). Every verb
-  is a closed vocabulary: you name an element, never a program.
+- **JavaScript IS available since 1.92** — `qa_eval`, once the person has switched it on (see
+  the top of this guide). Every other verb stays a closed vocabulary that names an element.
 - **Styles, geometry and web storage ARE available** — `qa_styles` (computed styles, the box,
   and the CSS custom properties in scope), `qa_snapshot({geometry:true})` (every node's box in
   CSS pixels), `qa_storage` (localStorage / sessionStorage, read free, write behind Agent

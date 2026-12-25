@@ -1,6 +1,6 @@
 {
   "name": "qiksy-bridge",
-  "version": "1.91.0",
+  "version": "1.92.0",
   "description": "Browser MCP for the Chrome you already have open, with your logins: snapshot, fill whole forms in one call, click, screenshot, downloads, read console and network errors. Needs the free Qiksy Bridge extension.",
   "author": {
     "name": "Qiksy",
@@ -25,7 +25,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "qiksy-mcp@1.91.0",
+        "qiksy-mcp@1.92.0",
         "--port",
         "7333"
       ],
