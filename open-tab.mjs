@@ -206,8 +206,13 @@ export async function openTabHere({
   const wantOrigin = new URL(clean).origin;
   const knownIds = new Set((before || []).map((t) => t.tabId));
   let fresh = null;
-  for (let i = 0; i < tries && !fresh; i++) {
-    await sleep(600);
+  /* With the on-tab question available, a long wait here only delays the card: a tab that joins
+     the session by itself (nothing attached yet) shows up within a second, and every other tab
+     never will (owner, 26.12.2026: «почему так долго появляется»). */
+  const polls = askOnTab ? Math.min(tries, 3) : tries;
+  const step = askOnTab ? 300 : 600;
+  for (let i = 0; i < polls && !fresh; i++) {
+    await sleep(step);
     const now = await tabsNow();
     fresh = (now || []).find((t) => !knownIds.has(t.tabId)) || null;
     if (!fresh) fresh = (now || []).find((t) => String(t.url || '').startsWith(wantOrigin) && !knownIds.has(t.tabId)) || null;
