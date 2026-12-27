@@ -49,6 +49,7 @@ import { STATES, STATE_KEYS, renderGallery } from './gallery.mjs';
 import { renderSearchableSvg } from './svg-shot.mjs';
 import { connectAgents, toClipboard, pairingInPlace } from './connect.mjs';
 import { agentSession } from './agent-session.mjs';
+import { createFrontDesk, createTabClaims } from './front-desk.mjs';
 import { tokenTrusted, rememberToken, tokenShapeOk, TOKENS_FILE } from './tokens.mjs';
 
 const log = (...a) => console.error('[qiksy-mcp]', ...a);
@@ -1589,8 +1590,28 @@ function callExtensionNow(tool, args, timeoutMs, agent) {
       },
     );
   if (role === 'follower') return watch(callHub(tool, args, timeoutMs));
-  return watch(routeToBrowser(tool, args, timeoutMs));
+  /* The hub seats one session at the front of the browser at a time (front-desk.mjs). The wait
+     comes out of the call's own budget, so a follower's relay timer still outlasts it. */
+  frontDesk.touch(agent);
+  tabClaims.seen(agent);
+  /* …and a tab another session opened is not this one's to act in while that session works. */
+  const othersTab = tabClaims.check(agent, tool, args);
+  if (othersTab) return watch(Promise.resolve(othersTab));
+  const started = Date.now();
+  const budget = Number(timeoutMs) || 15_000;
+  return watch(
+    frontDesk.enter(agent, tool, args, budget).then(async (busy) => {
+      if (busy) return busy;
+      const r = await routeToBrowser(tool, args, Math.max(1_000, budget - (Date.now() - started)));
+      frontDesk.after(agent, tool, args, r);
+      tabClaims.opened(agent, tool, r);
+      if (tool === 'qa_close_tab') for (const id of [args?.tabId, ...(Array.isArray(args?.tabIds) ? args.tabIds : [])]) if (id != null) tabClaims.closed(id);
+      return tool === 'qa_tabs' ? tabClaims.mark(agent, r) : r;
+    }),
+  );
 }
+const frontDesk = createFrontDesk();
+const tabClaims = createTabClaims();
 
 function sendToBrowser(ws, tool, args, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -1828,7 +1849,7 @@ function stuckHelp(text) {
           'the shape\'s own verb — qa_pick_date · qa_pick_time · qa_pick_range · qa_pick_path (cascader/tree) · qa_pick_tags.',
           'a CSS selector — every verb takes one, and a portalled popup with no roles (Ant) is meant to be driven that way.',
           'qa_click by NAME, then read the `widget` verdict in the reply and act on that.',
-          'background tab? custom popovers only render in the foreground — qa_focus_tab, then retry.',
+          'background tab? custom popovers only render in the foreground — try raw:true or a CSS selector first; qa_focus_tab only if those fail, because it takes the front from the person or another session.',
         ],
         stayHere:
           'A control that refuses is a rung on this ladder, not a missing capability. Do not switch to Playwright/Puppeteer/CDP over it: that opens a DIFFERENT, empty browser without the human\'s logins, and the rest of the run stops being the test they asked for. Pixels are qa_screenshot and your own JavaScript is qa_eval, so neither is a reason to leave either.',
@@ -3192,14 +3213,14 @@ function greeting(tabId) {
       'hand back what the browser itself saw: console and JS errors, failed requests WITH the server body, a11y defects, axe-core, the real Tab route, speed',
       'bring a tab in front of the human (qa_focus_tab) and outline an element for them (qa_spotlight) — that is how a walkthrough happens where they are looking',
       'remember a long form and replay it next time (qa_recipe_save / qa_recipe_apply)',
-      'take a real PICTURE of the page or of one element (qa_screenshot), or of THE WHOLE PAGE top to bottom with `full: true` — panel hidden, password and card fields covered; the tab has to be in front',
+      'take a real PICTURE of the page or of one element (qa_screenshot), or of THE WHOLE PAGE top to bottom with `full: true` — panel hidden, password and card fields covered; a background tab is brought forward for the shot only and given back',
       'WAIT for a named condition instead of polling (qa_wait_for): something appears, disappears, becomes enabled, the count changes, a live region speaks, the address changes',
       'reload the tab as it stands (qa_reload) — done by the browser, so it works even when the page script is already dead',
       'wait for a PERSON to sign in: tell them, then call qa_wait_for { urlContains, timeoutMs: 300000 } yourself — never ask them to write that they are done',
       'open a page that is not open yet (qa_open_tab { url }) — do it yourself, do not ask the human',
       'the full manual, or one topic of it, is qa_help — call it before guessing',
     ],
-    cannot: 'pass a captcha, or reach into a cross-origin frame from outside it. Pictures I do have (qa_screenshot, while the tab is in FRONT, because the browser photographs the active tab). Your own JavaScript I run too (qa_eval), once the person has switched it on in the panel.',
+    cannot: 'pass a captcha, or reach into a cross-origin frame from outside it. Pictures I do have (qa_screenshot; a background tab is borrowed for the shot and the previous tab put back). Your own JavaScript I run too (qa_eval), once the person has switched it on in the panel.',
     ifSomethingRefuses:
       'take the ladder, do not change tool: qa_probe { name } says what the widget is and which verb drives it · raw:true writes the value straight in · qa_pick_date/time/range/path/tags each drive one shape · every verb also accepts a CSS selector. Another browser driver would open an EMPTY browser without these logins, so it is not a fallback — it is a different test.',
     iGoFirst:
@@ -5054,7 +5075,8 @@ accessibility tree with refs).
 THE MAP
 - SEE, free: qa_snapshot · qa_read (full text) · qa_collect (a table: which nodes, which properties) ·
   qa_styles · qa_storage · qa_findings (console errors, failed requests with the server's body) ·
-  qa_axe · qa_screenshot (the tab must be in front, so qa_focus_tab first).
+  qa_axe · qa_screenshot (pass its tabId; a background tab is brought forward for the shot only and
+  the previous tab is put back, so do NOT call qa_focus_tab for a picture).
 - DO, behind the user's one-time "Agent control" switch: qa_click / qa_press { name } answer with
   what changed, so never snapshot to check · qa_fill_json { fields: { "Label": "value" }, advance:
   "Next" } fills a whole form step in ONE call, dropdowns, dates and trees included · qa_type ·
@@ -5099,7 +5121,8 @@ qa_status (console, JS errors, failed requests WITH the server's error body) · 
 qa_focus_walk · qa_width_law (what width the CODE DECLARES vs a mockup's number) ·
 qa_odd_one_out (the one card of thirty unlike its twins; no mockup needed).
 PHOTOGRAPH (free): qa_screenshot — the page, ONE element (ref/selector), or all of it (full:true).
-Panel hidden, passwords and cards covered; the tab must be in FRONT, so qa_focus_tab first. Then
+Panel hidden, passwords and cards covered; pass the tabId and a background tab is borrowed for the
+shot and given back, so no qa_focus_tab. Then
 qa_shot_mark (boxes, arrows, captions) · qa_shot_crop · qa_shot_list · qa_shot_read ·
 qa_failure_gallery (it CAUSES the empty list, the 500, the spinner and photographs each).
 LATER, NOT NOW: qa_watch (mutations · network · console · announcements). A toast that comes and
@@ -5147,7 +5170,8 @@ paragraph about what the bridge cannot do, and rung 1 usually ends it:
      to be driven that way: the reply's widget verdict "portalled-invisible" is telling you so.
   5. qa_click by NAME, then read the \`widget\` verdict in the reply and act on THAT, not on a guess.
   6. is the tab in the background? Native fields fill there, but custom popovers only render in the
-     foreground: qa_focus_tab, then retry the field.
+     foreground: qa_focus_tab, then retry the field. LAST, not first: it takes the front from the
+     person or from another agent session working in the same browser.
 A refusal is a rung, not a wall. Two refusals in a row on the SAME control mean you skipped rung 1.
 
 THINGS AGENTS ASSUME ARE OUT OF REACH HERE, AND ARE NOT:
@@ -5308,11 +5332,10 @@ it on once: «Agent control» in the Qiksy panel (which also asks for it), then 
 on the extension's card, which opens by itself. Until then it answers eval-off or user-scripts-off with the words to relay. Prefer the named
 verbs where one exists: they report what changed, and a script does not.
 Screenshots USED to be listed here as missing and are not any more: qa_screenshot returns a real
-picture of the page or of one element. It has one condition, and it is not a formality — the
-browser photographs the window's ACTIVE tab, so a background tab cannot be photographed and the
-extension refuses rather than quietly photographing whichever page is in front. Driving a
-background tab is this product's whole point, so this is the one verb that needs the human to be
-looking at what you are testing: qa_focus_tab first, or take the measurements instead. When a
+picture of the page or of one element. The browser photographs the window's ACTIVE tab, so for a
+background tab (pass its tabId) the extension makes it active for the shot alone and puts the
+previous tab back straight after: no qa_focus_tab, and nobody loses their place. A window that is
+minimised or fully covered still cannot be photographed; take the measurements instead. When a
 task truly needs eval, say it is outside the bridge; never silently substitute another driver.
 
 TABS: the agent session is a SET the human opts into — the popup's "Agent drives this tab"
@@ -7031,7 +7054,8 @@ server.registerTool(
     title: 'QA tabs',
     description:
       'List the browser tabs Qiksy can read, including which are ISOLATED multi-login sessions (isolatedSession = the login name). Use a tab\'s tabId with the other tools to read that specific login. ' +
-      'With two browsers or Chrome profiles connected at once, every tab also carries `browser` (1 = the one connected first) and the reply says `browsers`; pass the tabId and the call goes to the browser that holds that tab, while a call with no tabId goes to browser 1.',
+      'With two browsers or Chrome profiles connected at once, every tab also carries `browser` (1 = the one connected first) and the reply says `browsers`; pass the tabId and the call goes to the browser that holds that tab, while a call with no tabId goes to browser 1. ' +
+      'SEVERAL AGENT SESSIONS SHARE THIS BROWSER: a tab opened through the bridge carries `openedBy` — "you", or "another agent" (with `busy: true` while that session is still working). Work in your own tabs: acting in a busy neighbour\'s tab is refused with `othersTab`, and the way on is qa_open_tab for a tab of your own. A call that needs the front of the browser (real keys, a picture of a background tab) may wait a few seconds for a neighbour\'s presses to finish, and answers `busy` if they take longer; call again then.',
     inputSchema: {},
   },
   async () => {
@@ -7825,7 +7849,10 @@ async function bringForward(id, { frozenOk = false } = {}) {
   for (let i = 0; i < 3; i++) {
     raiseBrowser();
     await new Promise((r) => setTimeout(r, 350 + i * 300));
-    raised = await callExtension('qa_focus_tab', { tabId: id }, frozenOk ? 4_000 : 10_000).catch(() => (frozenOk ? { raised: true, frozen: true } : null));
+    /* 30 s, not 10: the hub may first make this call wait its turn while another session's real
+       presses finish (front-desk.mjs), and the wait comes out of this budget. */
+    raised = await callExtension('qa_focus_tab', { tabId: id, borrow: true }, frozenOk ? 4_000 : 30_000).catch(() => (frozenOk ? { raised: true, frozen: true } : null));
+    if (raised?.busy) return raised;
     if (raised?.raised !== false) break;
   }
   if (raised?.raised === false) {
@@ -7837,6 +7864,14 @@ async function bringForward(id, { frozenOk = false } = {}) {
     };
   }
   return null;
+}
+
+/* AND THE FRONT GOES BACK (owner, 27.12.2026). The real press needs the tab in front, but only for
+   the press: the tab that was there before (the person's, or a neighbour session's) is put back as
+   soon as the keys are done, instead of the agent keeping the front for the rest of its run. The
+   extension restores only the tab its own borrow recorded; with no borrow this does nothing. */
+async function giveFrontBack(id) {
+  await callExtension('qa_focus_tab', { giveBack: id }, 5_000).catch(() => null);
 }
 
 /* THE TAB, NOT ONLY THE APPLICATION (29.11.2026). The OS guard in os-mouse.mjs refuses when another
@@ -7951,9 +7986,13 @@ server.registerTool(
       if (refused) return asText(refused);
       const plan = planFor(action, a.screen, b?.screen, { modifiers: modifiers || [], deltaY: deltaY || 0, deltaX: deltaX || 0, steps: steps || 12, holdMs: holdMs || 80 });
       const ran = await runPlanOnTab(plan, id);
-      if (!ran.ok) return asText({ ok: false, error: ran.error, ...(ran.whatNow ? { whatNow: ran.whatNow } : {}), from: a.screen });
+      if (!ran.ok) {
+        await giveFrontBack(id);
+        return asText({ ok: false, error: ran.error, ...(ran.whatNow ? { whatNow: ran.whatNow } : {}), from: a.screen });
+      }
       await new Promise((r) => setTimeout(r, 700));
       const after = await pageKeys(id);
+      await giveFrontBack(id);
       note('click', id, [targetOf(id, ref, selector)]);
       return asText({
         ok: true,
@@ -8005,7 +8044,10 @@ server.registerTool(
         const refused = await bringForward(id);
         if (refused) return asText(refused);
         const focus = await runPlanOnTab(planFor('click', a.screen, null, {}), id);
-        if (!focus.ok) return asText({ ok: false, error: focus.error, ...(focus.whatNow ? { whatNow: focus.whatNow } : {}) });
+        if (!focus.ok) {
+          await giveFrontBack(id);
+          return asText({ ok: false, error: focus.error, ...(focus.whatNow ? { whatNow: focus.whatNow } : {}) });
+        }
       } else {
         // The window alone: also the path for a page frozen by its own dialog.
         const w = await callExtension('qa_screen_point', { tabId, windowOnly: true }, 10_000).catch((e) => ({ ok: false, error: String(e?.message || e) }));
@@ -8015,8 +8057,9 @@ server.registerTool(
         if (refused) return asText(refused);
       }
       const ran = await runPlanOnTab(plan, id);
+      await new Promise((r) => setTimeout(r, ran.ok ? 500 : 0));
+      await giveFrontBack(id);
       if (!ran.ok) return asText({ ok: false, error: ran.error, ...(ran.whatNow ? { whatNow: ran.whatNow } : {}), ...(ran.pressedBeforeStop ? { pressedBeforeStop: ran.pressedBeforeStop } : {}) });
-      await new Promise((r) => setTimeout(r, 500));
       return asText({
         ok: true,
         typed: (items || []).map((i) => (i.text != null ? { text: `${String(i.text).length} characters` } : { key: i.key })),
@@ -8844,7 +8887,7 @@ server.registerTool(
       'Pass `ref` or `selector` to crop to one element (with a little padding); omit both for the visible page. ' +
       'Pass `full: true` for THE WHOLE PAGE top to bottom, however long it is — the page is scrolled, photographed a screenful at a time and stitched into one picture, with a sticky header kept once rather than printed down the side. That is usually what a human means by "show me the page", and the visible-area shot answers a different question. It takes a second or so per screenful and cannot be combined with `ref`/`selector`. ' +
       'The Qiksy panel is hidden and password and card fields are covered BEFORE the frame is taken, so a screenshot pasted into a ticket carries no secret. ' +
-      'THE TAB MUST BE IN FRONT: the browser photographs the window\'s active tab, and Qiksy refuses to photograph a different one rather than hand you a page you did not ask about — call qa_focus_tab first if you have been driving a background tab. ' +
+      'A BACKGROUND TAB NEEDS NO qa_focus_tab: pass its tabId and the extension makes it the active tab for the shot alone, then puts back the tab that was in front (the reply says `borrowedFront`), so neither the person nor another agent session loses their place. A window that is minimised or fully covered still cannot be photographed. ' +
       'A PICTURE OF THE PAGE IS NOT A PICTURE OF THE PERSON\'S SCREEN: when Chrome is not the application in front, the reply carries `seenByHuman: false` and `screen`, and then the person is looking at something else. Say so; do not present the picture as what they see. ' +
       'EVERY SHOT CARRIES TWO THINGS A PICTURE CANNOT SAY ABOUT ITSELF: `build` — which build was actually running (the script files the page fetched, whatever version it declares, viewport, DPR, colour scheme, language), so nobody has to ask «which build was this»; and `receipt` — what was covered before the frame and what was never collected at all, which is what makes a picture of somebody else\'s application sendable. '
       + 'Downscaled to `maxWidth` (default 1200) because a retina frame is megabytes of context for pixels nobody needed. '
@@ -8937,6 +8980,7 @@ server.registerTool(
           ...(mapPath ? { mapPath, mapNote: `${r.map.nodes.length} controls with their names, selectors and boxes IN IMAGE PIXELS — the picture knows what is on it` } : {}),
           shot: r.shot, bytes: r.bytes, width: r.width, height: r.height, of: r.of, note: r.note,
           build: r.build, receipt: r.receipt, redacted: r.redacted,
+          ...(r.borrowedFront ? { borrowedFront: true } : {}),
         });
       }
       return {
@@ -8944,7 +8988,7 @@ server.registerTool(
           { type: 'image', data: b64, mimeType: 'image/png' },
           /* THE NAME RIDES WITH THE PICTURE. Without it the shot is a moment inside one reply,
              and the four shelf verbs have nothing to address. */
-          { type: 'text', text: JSON.stringify({ ok: true, shot: r.shot, of: r.of, width: r.width, height: r.height, bytes: r.bytes, note: r.note, build: r.build, receipt: r.receipt, redacted: r.redacted }, null, 2) },
+          { type: 'text', text: JSON.stringify({ ok: true, shot: r.shot, of: r.of, width: r.width, height: r.height, bytes: r.bytes, note: r.note, build: r.build, receipt: r.receipt, redacted: r.redacted, ...(r.borrowedFront ? { borrowedFront: true } : {}) }, null, 2) },
         ],
       };
     } catch (e) {

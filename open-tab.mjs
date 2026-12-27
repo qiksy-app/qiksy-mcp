@@ -56,6 +56,11 @@ export function anchorFrom(tabs) {
    exactly the kind of URL this is for, and quoting it for a shell is where that goes wrong. */
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
+/* THE NEW TAB OPENS BEHIND, NOT IN FRONT (owner, 27.12.2026). Every bridge verb works in a
+   background tab, and a tab made active here took the front from whoever was using the window: a
+   neighbour session opening ChatGPT tabs one after another cut a release's real-keyboard typing four
+   times in one afternoon. The tab comes forward only when it has to ask the person «Allow?», and the
+   extension does that itself (askForSite). */
 export function appleScript({ anchor, url, app = 'Google Chrome' }) {
   return `tell application "${esc(app)}"
   set wi to 0
@@ -63,8 +68,9 @@ export function appleScript({ anchor, url, app = 'Google Chrome' }) {
     set wi to wi + 1
     repeat with t in tabs of w
       if (URL of t) contains "${esc(anchor)}" then
+        set keep to active tab index of w
         make new tab at end of tabs of w with properties {URL:"${esc(url)}"}
-        set active tab index of w to (count of tabs of w)
+        set active tab index of w to keep
         return "opened in window " & wi
       end if
     end repeat
