@@ -237,6 +237,12 @@ export async function openTabHere({
   if (askOnTab) {
     const asked = await askOnTab(clean).catch((e) => ({ ok: false, error: String(e?.message || e) }));
     if (asked?.ok && asked.tabId) {
+      if (asked.allowedBy === 'full-rights') {
+        return { ok: true, tabId: asked.tabId, url: asked.url || clean, inSession: true, allowedBy: 'full-rights', said: said.said, note: 'The person has «Full rights for the agent» switched on, so no question was asked. The tab is yours: pass this tabId to the other verbs.' };
+      }
+      if (asked.allowedBy === 'remembered') {
+        return { ok: true, tabId: asked.tabId, url: asked.url || clean, inSession: true, allowedBy: 'remembered', said: said.said, note: 'The person allowed this site before, so no question was asked. The tab is yours: pass this tabId to the other verbs.' };
+      }
       return { ok: true, tabId: asked.tabId, url: asked.url || clean, inSession: true, allowedByPerson: asked.allowedByPerson, said: said.said, note: 'The person allowed this site on the tab itself. The tab is yours: pass this tabId to the other verbs.' };
     }
     if (asked?.error === 'site-declined' || asked?.error === 'site-not-answered') {

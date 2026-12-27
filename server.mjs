@@ -1768,7 +1768,7 @@ function stuckHelp(text) {
   let kind = null;
   /* The person's own answer to «allow this site?». The reply's note already says what to do, and
      no ladder or way around belongs next to it: the answer IS the outcome. */
-  if (/site-declined|site-not-answered/.test(s)) return null;
+  if (/site-declined|site-not-answered|site-question-open/.test(s)) return null;
   if (/pro[- ]required|consent[- ]required|agent control|"drive"|licence|license/i.test(s)) kind = 'gate';
   else if (/not connected|trial has ended|bridge is closed|held by|taking over|owned this bridge/i.test(s)) kind = 'offline';
   /* «No active tab» and «not in the QA session» are the same dead end as out-of-scope, and they
@@ -5946,7 +5946,7 @@ server.registerTool(
     description:
       'OPEN AN ADDRESS THE BRIDGE WILL NOT NAVIGATE TO. The driving verbs stay inside the site under test on purpose — that refusal is what stops an agent from walking somebody\'s browser onto an arbitrary domain, and it must not be worked around. This is the sanctioned way through it: a NEW tab, beside the ones already open, losing nothing. ' +
       'It goes into the RIGHT BROWSER by construction, not by care: the machine has several Chrome profiles, the extension lives in exactly one, and a tab opened into any other is invisible here — so this finds the window holding a tab the bridge can already see and inserts the new one beside it. Never start a browser yourself instead; a second browser is a DIFFERENT, EMPTY browser with none of the person\'s logins, and everything measured in it stops being the run that was asked for. ' +
-      'Read the answer rather than assuming: `inSession: true` means the tab is yours to drive and carries the tabId to pass to the other verbs; when the new tab is on a site the agent has not been given, the person is asked ON THAT TAB, «The agent wants to go to <site>. Allow?», and this call waits up to a minute: allowed → `inSession: true` with `allowedByPerson`; `site-declined` / `site-not-answered` is their answer, not a fault to route around. `inSession: false` without either means the question could not be shown, and the person switches «Agent drives this tab» on for it. macOS for now; elsewhere it says so and names what to ask for. Free.',
+      'Read the answer rather than assuming: `inSession: true` means the tab is yours to drive and carries the tabId to pass to the other verbs; when the new tab is on a site the agent has not been given, the person is asked ON THAT TAB, «The agent wants to go to <site>. Allow?», and this call waits up to a minute: allowed → `inSession: true` with `allowedByPerson`; `site-declined` / `site-not-answered` is their answer, not a fault to route around. If the person has switched on «Full rights for the agent» in the popup, nothing is asked and the reply says `allowedBy: "full-rights"`. The agent cannot answer the card for them: real mouse and keys refuse while it waits. `inSession: false` without either means the question could not be shown, and the person switches «Agent drives this tab» on for it. macOS for now; elsewhere it says so and names what to ask for. Free.',
     inputSchema: {
       url: z.string().describe('The full http(s) address to open. Query strings are fine — nothing here goes through a shell.'),
     },
