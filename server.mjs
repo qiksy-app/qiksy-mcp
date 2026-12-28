@@ -9293,7 +9293,7 @@ server.registerTool(
   {
     title: 'Close tabs',
     description:
-      'Close one tab or a list of them — how you tidy up the isolated logins when a matrix run is finished. Returns which ids closed and which were already gone.' +
+      'Close one tab or a list of them. CLEAN UP AFTER YOURSELF: every tab you opened with qa_open_tab, and every isolated login, is yours to close when the work is done, so the person is not left closing them by hand. A tab the person had open before you came is refused with `out-of-scope`; that one is theirs. Returns which ids closed, which were already gone and which were refused. (A tab from extension 1.95 or older: only isolated logins close.)' +
       DRIVE_NOTE,
     inputSchema: {
       tabId: z.number().int().optional().describe('A single tab to close'),
