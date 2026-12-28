@@ -60,7 +60,11 @@ const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
    background tab, and a tab made active here took the front from whoever was using the window: a
    neighbour session opening ChatGPT tabs one after another cut a release's real-keyboard typing four
    times in one afternoon. The tab comes forward only when it has to ask the person «Allow?», and the
-   extension does that itself (askForSite). */
+   extension does that itself (askForSite).
+   The window is held by its ID, not by `w`: `w` is «item N of windows», and making a tab reorders
+   that list, so on 28.12.2026 the give-back landed on another window and failed with «invalid tab
+   index» after the tab had opened. The give-back is also wrapped: a failure there must not turn an
+   opened tab into a reported failure. */
 export function appleScript({ anchor, url, app = 'Google Chrome' }) {
   return `tell application "${esc(app)}"
   set wi to 0
@@ -68,9 +72,12 @@ export function appleScript({ anchor, url, app = 'Google Chrome' }) {
     set wi to wi + 1
     repeat with t in tabs of w
       if (URL of t) contains "${esc(anchor)}" then
-        set keep to active tab index of w
-        make new tab at end of tabs of w with properties {URL:"${esc(url)}"}
-        set active tab index of w to keep
+        set wid to id of w
+        set keep to active tab index of window id wid
+        make new tab at end of tabs of window id wid with properties {URL:"${esc(url)}"}
+        try
+          set active tab index of window id wid to keep
+        end try
         return "opened in window " & wi
       end if
     end repeat
